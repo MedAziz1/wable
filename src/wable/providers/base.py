@@ -1,0 +1,29 @@
+from abc import ABC, abstractmethod
+
+
+class Provider(ABC):
+    @abstractmethod
+    def init(self, project_id: str, region: str, bucket_name: str) -> dict:
+        """Provision cloud resources. Returns state dict with at minimum:
+        {'bucket_name': str, 'project_id': str, 'region': str}
+        """
+
+    @abstractmethod
+    def clean(self, state: dict) -> None:
+        """Destroy provisioned cloud resources."""
+
+    @abstractmethod
+    def lithops_config(self, state: dict) -> dict:
+        """Return a Lithops-compatible config dict for this provider."""
+
+    def build_image(self, state: dict) -> str:
+        """Build the container runtime image. Returns the image URL.
+        Override in providers that support container runtimes.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support container runtimes.")
+
+    def push_image(self, state: dict) -> None:
+        """Push the container runtime image to the registry.
+        Override in providers that support container runtimes.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support container runtimes.")

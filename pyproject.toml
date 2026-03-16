@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "wable"
+version = "0.1.0"
+description = "Serverless downpour for pentesting at scale"
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.1",
+    "lithops[gcp]>=2.7",
+    "google-cloud-storage>=2.10",
+    "pyyaml>=6.0",
+    "rich>=13.0",
+]
+
+[project.scripts]
+wable = "wable.cli:cli"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wable"]
+
+[tool.hatch.build]
+sources = ["src"]
