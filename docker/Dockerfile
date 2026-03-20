@@ -31,20 +31,6 @@ RUN HTTPX_VERSION=$(curl -s https://api.github.com/repos/projectdiscovery/httpx/
     chmod +x /usr/local/bin/httpx && \
     rm /tmp/httpx.zip
 
-RUN SUBFINDER_VERSION=$(curl -s https://api.github.com/repos/projectdiscovery/subfinder/releases/latest | grep '"tag_name"' | cut -d'"' -f4 | tr -d 'v') && \
-    curl -fsSL "https://github.com/projectdiscovery/subfinder/releases/latest/download/subfinder_${SUBFINDER_VERSION}_linux_amd64.zip" \
-    -o /tmp/subfinder.zip && \
-    unzip -q /tmp/subfinder.zip -d /usr/local/bin subfinder && \
-    chmod +x /usr/local/bin/subfinder && \
-    rm /tmp/subfinder.zip
-
-RUN DNSX_VERSION=$(curl -s https://api.github.com/repos/projectdiscovery/dnsx/releases/latest | grep '"tag_name"' | cut -d'"' -f4 | tr -d 'v') && \
-    curl -fsSL "https://github.com/projectdiscovery/dnsx/releases/latest/download/dnsx_${DNSX_VERSION}_linux_amd64.zip" \
-    -o /tmp/dnsx.zip && \
-    unzip -q /tmp/dnsx.zip -d /usr/local/bin dnsx && \
-    chmod +x /usr/local/bin/dnsx && \
-    rm /tmp/dnsx.zip
-
 RUN FEROXBUSTER_VERSION=$(curl -s https://api.github.com/repos/epi052/feroxbuster/releases/latest | grep '"tag_name"' | cut -d'"' -f4 | tr -d 'v') && \
     curl -fsSL "https://github.com/epi052/feroxbuster/releases/latest/download/x86_64-linux-feroxbuster.zip" \
     -o /tmp/feroxbuster.zip && \
@@ -55,4 +41,15 @@ RUN FEROXBUSTER_VERSION=$(curl -s https://api.github.com/repos/epi052/feroxbuste
 RUN uv pip install --system \
     google-cloud-storage \
     lithops[gcp] \
-    pyyaml
+    pyyaml \
+    gunicorn \
+    flask \
+    gevent
+
+ENV APP_HOME /lithops
+WORKDIR $APP_HOME
+
+COPY lithops_cloudrun.zip .
+RUN unzip lithops_cloudrun.zip && rm lithops_cloudrun.zip
+
+CMD exec gunicorn --bind :$PORT --workers 1 --timeout 600 lithopsproxy:proxy

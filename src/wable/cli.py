@@ -95,6 +95,10 @@ def run(cmd: str, input_file: Path | None, lines_per_chunk: int | None, workers:
     except FileNotFoundError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    # Load Lithops config
+    from wable.config import load_lithops_config
+    lithops_cfg = load_lithops_config()
+
     gcs_paths: list[str] | None = None
 
     if input_file:
@@ -102,9 +106,9 @@ def run(cmd: str, input_file: Path | None, lines_per_chunk: int | None, workers:
         try:
             gcs_paths = split_and_upload(
                 input_file=input_file,
-                bucket_name=state["bucket_name"],
-                workers=workers,
                 lines_per_chunk=lines_per_chunk,
+                workers=workers,
+                bucket_name=state["bucket_name"],
             )
         except Exception as exc:
             raise click.ClickException(f"Failed to upload chunks: {exc}") from exc
@@ -115,7 +119,7 @@ def run(cmd: str, input_file: Path | None, lines_per_chunk: int | None, workers:
     console.print(f"  cmd     : [dim]{cmd}[/dim]\n")
 
     try:
-        run_command(cmd=cmd, gcs_paths=gcs_paths, output_file=output_file)
+        run_command(cmd=cmd, gcs_paths=gcs_paths, output_file=output_file, config=lithops_cfg)
     finally:
         if gcs_paths:
             delete_chunks(gcs_paths)
@@ -176,14 +180,109 @@ def build(provider: str):
     type=click.Choice(list(PROVIDERS)),
     help="Cloud provider",
 )
-@click.confirmation_option(prompt="This will destroy all provisioned resources. Continue?")
-def clean(provider: str):
-    """Destroy all provisioned cloud resources."""
+def status(provider: str):
+    """Check the status of the deployed runtime."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    p = _load_provider(provider)
+    lithops_cfg = p.lithops_config(state)
+    
+    # Check runtime status
+    from wable.core.runtime import check_runtime_exists
+    
+    console.print(f"[bold]Runtime status[/bold] (provider=[cyan]{provider}[/cyan])")
+    
+    if state.get("runtime_image"):
+        console.print(f"  image   : [green]{state['runtime_image']}[/green]")
+    else:
+        console.print("  image   : [red]Not built[/red]")
+        console.print("\n[yellow]Run 'wable build' to build the runtime image.[/yellow]")
+        return
+    
+    if check_runtime_exists(lithops_cfg):
+        console.print("  runtime : [green]Deployed and active[/green]")
+    else:
+        console.print("  runtime : [red]Not deployed[/red]")
+        console.print("\n[yellow]Run 'wable deploy' to deploy the runtime.[/yellow]")
+
+
+@cli.command()
+@click.option(
+    "--provider",
+    default="gcp",
+    show_default=True,
+    type=click.Choice(list(PROVIDERS)),
+    help="Cloud provider",
+)
+def deploy(provider: str):
+    """Deploy the Lithops runtime to the cloud."""
+    try:
+        state = load_state()
+    except FileNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if not state.get("runtime_image"):
+        raise click.ClickException(
+            "No runtime image found. Run 'wable build' first to build and push the runtime image."
+        )
+
+    console.print(f"[bold]Deploying runtime[/bold] (provider=[cyan]{provider}[/cyan])")
+    
+    p = _load_provider(provider)
+    lithops_cfg = p.lithops_config(state)
+    
+    # Deploy the runtime using Lithops
+    from wable.core.runtime import deploy_runtime
+    
+    # Update Lithops config
+    write_lithops_config(lithops_cfg)
+    
+    # Deploy the runtime
+    try:
+        deploy_runtime(lithops_cfg)
+        console.print("[green]Done.[/green] Runtime deployed successfully.")
+    except Exception as exc:
+        raise click.ClickException(f"Runtime deployment failed: {exc}") from exc
+
+
+@cli.command()
+@click.option(
+    "--provider",
+    default="gcp",
+    show_default=True,
+    type=click.Choice(list(PROVIDERS)),
+    help="Cloud provider",
+)
+@click.option("--workers", is_flag=True, help="Only clean up Lithops worker services, not all infrastructure.")
+@click.pass_context
+def clean(ctx: click.Context, provider: str, workers: bool):
+    """Destroy provisioned cloud resources. Use --workers to only remove Lithops worker services."""
+    try:
+        state = load_state()
+    except FileNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if workers:
+        console.print(f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider}[/cyan])")
+        p = _load_provider(provider)
+        lithops_cfg = p.lithops_config(state)
+        
+        try:
+            from wable.core.gcp_runner import cleanup_jobs_gcp
+            project_id = lithops_cfg['gcp']['project_name']
+            region = lithops_cfg['gcp']['region']
+            
+            deleted_count = cleanup_jobs_gcp(project_id, region, prefix="wable-job-")
+            
+            console.print(f"[green]Done.[/green] Removed {deleted_count} worker jobs.")
+        except Exception as exc:
+            raise click.ClickException(f"Worker cleanup failed: {exc}") from exc
+        return
+
+    click.confirm("This will destroy all provisioned resources. Continue?", abort=True)
     console.print(f"[bold]Destroying resources[/bold] (provider=[cyan]{provider}[/cyan])")
 
     p = _load_provider(provider)
@@ -195,3 +294,94 @@ def clean(provider: str):
 
     delete_state()
     console.print("[green]Done.[/green] All resources destroyed.")
+
+
+@cli.command()
+@click.option("--memory", type=int, help="Runtime memory per worker (MB)")
+@click.option("--timeout", type=int, help="Runtime timeout per execution (seconds)")
+@click.option("--workers", type=int, help="Maximum concurrent workers")
+@click.option("--log-level", type=click.Choice(["INFO", "WARNING", "ERROR"]), help="Log level")
+@click.option("--reset", is_flag=True, help="Reset to default configuration")
+def config(memory: int, timeout: int, workers: int, log_level: str, reset: bool):
+    """Configure Lithops settings for performance tuning."""
+    import yaml
+    from pathlib import Path
+    
+    config_file = Path(__file__).parent.parent.parent / "config" / "lithops.yaml"
+    
+    if reset:
+        # Reset to default values
+        default_config = {
+            'lithops': {
+                'backend': 'gcp_cloudrun',
+                'storage': 'gcp_storage',
+                'log_level': 'WARNING'
+            },
+            'gcp_cloudrun': {
+                'runtime_memory': 256,
+                'runtime_timeout': 540,
+                'max_workers': 800
+            },
+            'gcp_storage': {
+                'storage_bucket': '${BUCKET_NAME}'
+            },
+            'gcp': {
+                'project_name': '${PROJECT_ID}',
+                'region': '${REGION}',
+                'credentials_path': '${CREDENTIALS_PATH}'
+            }
+        }
+        
+        with open(config_file, 'w') as f:
+            yaml.dump(default_config, f, default_flow_style=False)
+        
+        console.print("[green]Configuration reset to defaults[/green]")
+        return
+    
+    # Load existing config
+    if config_file.exists():
+        with open(config_file, 'r') as f:
+            cfg = yaml.safe_load(f)
+    else:
+        console.print("[yellow]No existing config found. Creating default config.[/yellow]")
+        cfg = {
+            'lithops': {},
+            'gcp_cloudrun': {},
+            'gcp_storage': {},
+            'gcp': {}
+        }
+    
+    # Apply overrides
+    changes = []
+    
+    if memory is not None:
+        cfg['gcp_cloudrun']['runtime_memory'] = memory
+        changes.append(f"memory: {memory}MB")
+    
+    if timeout is not None:
+        cfg['gcp_cloudrun']['runtime_timeout'] = timeout
+        changes.append(f"timeout: {timeout}s")
+    
+    if workers is not None:
+        cfg['gcp_cloudrun']['max_workers'] = workers
+        changes.append(f"workers: {workers}")
+    
+    if log_level is not None:
+        cfg['lithops']['log_level'] = log_level
+        changes.append(f"log_level: {log_level}")
+    
+    if not changes:
+        console.print("[yellow]No changes specified. Use --help to see options.[/yellow]")
+        return
+    
+    # Save updated config
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(config_file, 'w') as f:
+        yaml.dump(cfg, f, default_flow_style=False)
+    
+    console.print(f"[green]Configuration updated:[/green]")
+    for change in changes:
+        console.print(f"  • {change}")
+    
+    console.print(f"\n[cyan]Config saved to:[/cyan] {config_file}")
+    console.print("[dim]Run 'wable build' to apply changes to existing deployments.[/dim]")

@@ -39,3 +39,13 @@ def read_lithops_config() -> dict:
     if not LITHOPS_CONFIG_FILE.exists():
         return {}
     return yaml.safe_load(LITHOPS_CONFIG_FILE.read_text()) or {}
+
+
+def load_lithops_config() -> dict:
+    """Load Lithops configuration from the standard location."""
+    config = read_lithops_config()
+    if not config:
+        raise FileNotFoundError(
+            "No Lithops config found. Run `wable init` and `wable build` first."
+        )
+    return config

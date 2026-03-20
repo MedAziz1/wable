@@ -4,7 +4,7 @@
 
 Wable distributes pentesting workloads across ephemeral cloud functions in parallel. Feed it a wordlist, a list of targets, or any line-delimited input and it fans out the work across N cloud workers simultaneously — inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone), redesigned for multi-cloud support.
 
-**Provider support:** GCP Cloud Functions (MVP) — AWS/Azure extensible via the provider abstraction layer.
+**Provider support:** GCP Cloud Run with GCP SDK integration — AWS/Azure extensible via the provider abstraction layer.
 
 ---
 
@@ -24,60 +24,110 @@ uv pip install -e .
 
 ## Quickstart
 
-### 1. Provision resources
+### 1. First-time setup
 
 ```bash
+# Install Wable
+uv pip install -e .
+
+# Provision cloud infrastructure (one-time)
 wable init --project my-gcp-project-id
+
+# Build and push the runtime container
+wable build
+
+# Deploy the runtime to the cloud
+wable deploy
+
+# Check runtime status
+wable status
+
+# Run commands across workers
+wable run --cmd "curl -s {INPUT}" --input targets.txt --workers 100
 ```
 
-Creates GCS bucket, service account, and Artifact Registry repository via Terraform. Writes `~/.lithops/config`.
+**What happens:**
+- `wable init` creates GCS bucket, service account, and Artifact Registry via Terraform
+- `wable build` builds container with pentesting tools and pushes to cloud registry
+- `wable deploy` deploys the runtime container to Cloud Run (ready to receive work)
+- `wable status` checks if the runtime is deployed and active
+- All steps generate/update `~/.lithops/config` for Lithops
 
 Options:
 - `--region` — GCP region (default: `us-central1`)
 - `--bucket` — GCS bucket name (default: auto-generated `wable-<random>`)
 
-### 2. Build and push the runtime image
+### 2. Run commands
 
+**Distribute a wordlist across workers:**
 ```bash
-wable build
+wable run --cmd "ffuf -u https://{INPUT}/FUZZ -w /usr/share/wordlists/common.txt" --input targets.txt --workers 20
 ```
 
-Builds a Docker image with ffuf, nuclei, httpx, subfinder, dnsx, and feroxbuster pre-installed and pushes it to Artifact Registry. Re-run this whenever you update `docker/Dockerfile`.
-
-### 3. Run a command
-
-**Single command (no input):**
+**Vulnerability scanning:**
 ```bash
-wable run --cmd "whoami"
+wable run --cmd "nuclei -u {INPUT} -silent" --input urls.txt --workers 10
 ```
 
-**Distribute a wordlist across 20 workers:**
+**HTTP probing:**
 ```bash
-wable run --cmd "subfinder -dL {INPUT} -silent" --input targets.txt --workers 20
-```
-
-**DNS bruteforce with fixed chunk size:**
-```bash
-wable run --cmd "dnsx -l {INPUT} -silent" --input wordlist.txt --split 500
+wable run --cmd "httpx -l {INPUT} -silent" --input urls.txt --workers 50 --output alive.txt
 ```
 
 **Directory brute-force with feroxbuster:**
 ```bash
-wable run --cmd "feroxbuster -u https://{INPUT} -w /usr/share/wordlists/dirb/common.txt -q" \
+wable run --cmd "feroxbuster -u https://{INPUT} -w /usr/share/wordlists/common.txt -q" \
   --input hosts.txt -w 20
-```
-
-**Save aggregated output:**
-```bash
-wable run --cmd "httpx -l {INPUT} -silent" --input hosts.txt -w 50 --output alive.txt
 ```
 
 `{INPUT}` in the command template is replaced with the path to a temp file containing that worker's chunk of the input.
 
-### 4. Destroy resources
+### 3. Ongoing workflow
+
+**After changing Dockerfile:**
+```bash
+wable build  # Rebuild container with new tools
+```
+
+**After changing performance settings:**
+```bash
+wable config --memory 512 --workers 200  # Tune performance
+wable build                              # Apply config changes
+```
+
+**Run more commands:**
+```bash
+wable run --cmd "nuclei -u {INPUT}" -i targets.txt
+```
+
+### 4. Cleanup
 
 ```bash
-wable clean
+wable clean  # Destroy all cloud resources
+```
+
+---
+
+## Configuration
+
+### Performance Tuning
+
+Adjust Cloud Run worker settings for different scanning scenarios:
+
+```bash
+# Light scanning (more workers, less memory)
+wable config --memory 256 --workers 800
+
+# Heavy scanning (fewer workers, more memory) 
+wable config --memory 512 --workers 200
+
+# Memory-intensive tools
+wable config --memory 1024 --workers 100
+```
+
+### Reset Configuration
+```bash
+wable config --reset  # Restore default settings
 ```
 
 ---
@@ -88,31 +138,11 @@ wable clean
 wable init   --project PROJECT [--region REGION] [--bucket BUCKET] [--provider PROVIDER]
 wable build  [--provider PROVIDER]
 wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [-w WORKERS] [-o OUTPUT]
+wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--reset]
 wable clean  [--provider PROVIDER]
 ```
 
 ---
-
-## Project Structure
-
-```
-wable/
-├── docker/
-│   └── Dockerfile              # Cloud Functions 2nd gen runtime (ffuf, nuclei, httpx, subfinder, dnsx, feroxbuster)
-├── src/wable/
-│   ├── cli.py                  # Click CLI entry point
-│   ├── config.py               # State + Lithops config management
-│   ├── core/
-│   │   ├── runner.py           # Lithops executor + streaming results
-│   │   └── splitter.py         # Input chunking + GCS upload
-│   └── providers/
-│       ├── base.py             # Abstract Provider interface
-│       └── gcp.py              # GCP implementation (Terraform + Lithops)
-└── terraform/
-    ├── main.tf                 # GCS bucket, SA, Artifact Registry repo, APIs
-    ├── variables.tf
-    └── outputs.tf
-```
 
 ## Adding a Provider
 

@@ -1,0 +1,15 @@
+gcp:
+  credentials_path: ${CREDENTIALS_PATH}
+  project_name: ${PROJECT_ID}
+  region: ${REGION}
+gcp_cloudrun:
+  max_workers: 800
+  runtime_memory: 256
+  runtime_timeout: 540
+  runtime: ${RUNTIME_IMAGE}
+gcp_storage:
+  storage_bucket: ${BUCKET_NAME}
+lithops:
+  backend: gcp_cloudrun
+  log_level: WARNING
+  storage: gcp_storage
