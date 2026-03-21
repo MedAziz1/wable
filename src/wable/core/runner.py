@@ -3,7 +3,10 @@ from pathlib import Path
 
 import lithops
 
+from .patches import patch_image_name_format
 from .runtime import _patch_gcp_cloudrun_backend
+
+
 
 
 def _worker(cmd_template: str, gcs_path: str | None) -> str:
@@ -47,8 +50,9 @@ def run_command(
     output_file: Path | None,
     config: dict | None = None,
 ) -> None:
-    # Apply monkey patch for Artifact Registry support
+    # Apply monkey patches for Artifact Registry image name format and deploy_runtime error handling
     _patch_gcp_cloudrun_backend()
+    patch_image_name_format()
     
     fexec = lithops.FunctionExecutor(config=config)
 
@@ -67,7 +71,7 @@ def run_command(
             fs_done, pending = fexec.wait(
                 pending,
                 throw_except=False,
-                return_when=lithops.ANY_COMPLETED,
+                return_when=1,  # 1 = FIRST_COMPLETED in Lithops wait module
             )
             for fut in fs_done:
                 try:

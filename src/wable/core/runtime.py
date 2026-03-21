@@ -30,16 +30,18 @@ def _patch_gcp_cloudrun_backend():
             """
             if 'pkg.dev' not in runtime_name:
                 country = self.region.split('-')[0]
-                return f'{country}.pkg.dev/{self.project_name}/{runtime_name}'
+                result = f'{country}.pkg.dev/{self.project_name}/{runtime_name}'
             else:
-                return runtime_name
-        
+                result = runtime_name
+            return result
+
         original_deploy_runtime = cloudrun.GCPCloudRunBackend.deploy_runtime
 
         def patched_deploy_runtime(self, runtime_name, memory, timeout):
             try:
                 tracker.set_status(DeployStatus.DEPLOYED)
-                return original_deploy_runtime(self, runtime_name, memory, timeout)
+                result = original_deploy_runtime(self, runtime_name, memory, timeout)
+                return result
             except Exception as exc:
                 error_str = str(exc).lower()
                 if any(token in error_str for token in ('409', 'already exists', 'conflict', 'alreadyexists')):
@@ -85,8 +87,8 @@ def check_runtime_exists(config: dict) -> bool:
         return False
 
 
-def deploy_runtime(config: dict) -> DeployStatus:
-    """Deploy the Lithops runtime."""
+def deploy_runtime(config: dict) -> tuple:
+    """Deploy the Lithops runtime. Returns (DeployStatus, service_name)."""
     # Apply monkey patch for Artifact Registry support
     _patch_gcp_cloudrun_backend()
     
@@ -96,7 +98,6 @@ def deploy_runtime(config: dict) -> DeployStatus:
     
     # Get runtime parameters from config
     backend_name = config['lithops']['backend']
-    # Backend config is at the top level, not nested under 'lithops'
     backend_config = config.get(backend_name, {})
     
     runtime_name = backend_config.get('runtime')
@@ -107,15 +108,30 @@ def deploy_runtime(config: dict) -> DeployStatus:
     timeout = backend_config.get('runtime_timeout', 540)
     
     try:
-        fexec.compute_handler.deploy_runtime(
+        from lithops.version import __version__
+        runtime_meta = fexec.compute_handler.deploy_runtime(
             runtime_name=runtime_name,
             memory=memory,
             timeout=timeout
         )
-        # Get the deployment status from the tracker
-        return getattr(_patch_gcp_cloudrun_backend, 'tracker', DeploymentTracker()).get_status()
+        status = getattr(_patch_gcp_cloudrun_backend, 'tracker', DeploymentTracker()).get_status()
+
+        if runtime_meta is None and status == DeployStatus.ALREADY_EXISTS:
+            try:
+                runtime_meta = fexec.compute_handler.backend._generate_runtime_meta(runtime_name, memory)
+            except Exception:
+                runtime_meta = None
+
+        runtime_key = fexec.compute_handler.get_runtime_key(runtime_name, memory, __version__)
+        service_name = runtime_key.split('/')[-1]
+
+        if runtime_meta is not None:
+            runtime_meta['runtime_timeout'] = timeout
+            fexec.internal_storage.put_runtime_meta(runtime_key, runtime_meta)
+
+        return status, service_name
     except Exception:
-        return DeployStatus.FAILED
+        return DeployStatus.FAILED, None
 
 
 def ensure_runtime_deployed(config: dict) -> None:

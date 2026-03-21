@@ -162,6 +162,8 @@ class GCPProvider(Provider):
                 "backend": "gcp_cloudrun",
                 "storage": "gcp_storage",
                 "log_level": "WARNING",
+                "data_limit": False,
+                "monitoring_interval": 2,
             },
             "gcp": {
                 "project_name": state["project_id"],

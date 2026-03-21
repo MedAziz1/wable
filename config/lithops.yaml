@@ -4,12 +4,14 @@ gcp:
   region: ${REGION}
 gcp_cloudrun:
   max_workers: 800
-  runtime_memory: 256
+  runtime_memory: 512
   runtime_timeout: 540
   runtime: ${RUNTIME_IMAGE}
 gcp_storage:
   storage_bucket: ${BUCKET_NAME}
 lithops:
   backend: gcp_cloudrun
+  data_limit: false
   log_level: WARNING
+  monitoring_interval: 2
   storage: gcp_storage

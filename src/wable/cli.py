@@ -229,14 +229,21 @@ def deploy(
     # Deploy the runtime
     try:
         from wable.core.runtime import deploy_runtime, DeployStatus
-        status = deploy_runtime(lithops_cfg)
+        status, service_name = deploy_runtime(lithops_cfg)
         
-        if status == DeployStatus.ALREADY_EXISTS:
-            console.print("[green]Done.[/green] Runtime already exists.")
-        elif status == DeployStatus.DEPLOYED:
+        if status == DeployStatus.DEPLOYED:
             console.print("[green]Done.[/green] Runtime deployed successfully.")
-        else:
+            if service_name:
+                console.print(f"  service : [cyan]{service_name}[/cyan]")
+        elif status == DeployStatus.FAILED:
             raise typer.Exit("Runtime deployment failed.")
+        # ALREADY_EXISTS case already shows message from patched function
+        
+        # Save the service name to state for future runs
+        if service_name:
+            state["service_name"] = service_name
+            save_state(state)
+            
     except Exception as exc:
         raise typer.Exit(f"Runtime deployment failed: {exc}")
 
@@ -244,9 +251,10 @@ def deploy(
 @app.command()
 def clean(
     provider: str = typer.Option("gcp", "--provider", help="Cloud provider"),
-    deployments: bool = typer.Option(False, "--deployments", help="Only clean up Lithops worker services, not all infrastructure.")
+    deployments: bool = typer.Option(False, "--deployments", help="Only clean up Lithops worker services, not all infrastructure."),
+    chunks: bool = typer.Option(False, "--chunks", help="Clean up GCS chunks from the bucket.")
 ):
-    """Destroy provisioned cloud resources. Use --deployments to only remove Lithops worker services."""
+    """Destroy provisioned cloud resources. Use --deployments to only remove Lithops worker services. Use --chunks to clean GCS chunks."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
@@ -265,8 +273,58 @@ def clean(
             deleted_count = cleanup_jobs_gcp(project_id, region, prefix="lithops-worker-")
             
             console.print(f"[green]Done.[/green] Removed {deleted_count} worker jobs.")
+            
+            # Clear cached metadata
+            import os
+            cache_dir = os.path.expanduser("~/.lithops/cache/lithops.runtimes")
+            if os.path.exists(cache_dir):
+                import shutil
+                shutil.rmtree(cache_dir)
+                console.print("[green]Cleared[/green] Lithops runtime metadata cache.")
         except Exception as exc:
             raise typer.Exit(f"Worker cleanup failed: {exc}")
+
+        # Also clean chunks if requested
+        if chunks:
+            console.print(f"[bold]Cleaning GCS chunks[/bold] (provider=[cyan]{provider}[/cyan])")
+            try:
+                from google.cloud import storage
+                client = storage.Client()
+                bucket_name = state["bucket_name"]
+                bucket = client.bucket(bucket_name)
+                
+                # Get all chunks in wable-chunks/ prefix
+                blobs = list(bucket.list_blobs(prefix="wable-chunks/"))
+                
+                if blobs:
+                    # Batch delete all chunks at once
+                    bucket.delete_blobs(blobs)
+                    console.print(f"[green]Done.[/green] Removed {len(blobs)} GCS chunks.")
+                else:
+                    console.print("[green]Done.[/green] No GCS chunks found.")
+            except Exception as exc:
+                raise typer.Exit(f"Chunk cleanup failed: {exc}")
+        return
+
+    if chunks:
+        console.print(f"[bold]Cleaning GCS chunks[/bold] (provider=[cyan]{provider}[/cyan])")
+        try:
+            from google.cloud import storage
+            client = storage.Client()
+            bucket_name = state["bucket_name"]
+            bucket = client.bucket(bucket_name)
+            
+            # Get all chunks in wable-chunks/ prefix
+            blobs = list(bucket.list_blobs(prefix="wable-chunks/"))
+            
+            if blobs:
+                # Batch delete all chunks at once
+                bucket.delete_blobs(blobs)
+                console.print(f"[green]Done.[/green] Removed {len(blobs)} GCS chunks.")
+            else:
+                console.print("[green]Done.[/green] No GCS chunks found.")
+        except Exception as exc:
+            raise typer.Exit(f"Chunk cleanup failed: {exc}")
         return
 
     typer.confirm("This will destroy all provisioned resources. Continue?", abort=True)
