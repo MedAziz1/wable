@@ -15,7 +15,7 @@ uv pip install -e .
 ```
 
 **Requirements:**
-- Python 3.10+
+- Python 3.10-3.13
 - [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.3
 - [Docker](https://docs.docker.com/get-docker/) (for `wable build`)
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install) + `gcloud auth application-default login`
@@ -86,13 +86,17 @@ wable run --cmd "feroxbuster -u https://{INPUT} -w /usr/share/wordlists/common.t
 
 **After changing Dockerfile:**
 ```bash
-wable build  # Rebuild container with new tools
+wable build                    # Rebuild container with new tools
+wable clean --deployments      # Remove old deployment
+wable deploy                   # Deploy new runtime
 ```
 
 **After changing performance settings:**
 ```bash
 wable config --memory 512 --workers 200  # Tune performance
 wable build                              # Apply config changes
+wable clean --deployments                # Remove old deployment  
+wable deploy                             # Deploy new runtime
 ```
 
 **Run more commands:**
@@ -103,8 +107,11 @@ wable run --cmd "nuclei -u {INPUT}" -i targets.txt
 ### 4. Cleanup
 
 ```bash
-wable clean  # Destroy all cloud resources
+wable clean --deployments  # Only remove Lithops deployments (keep infrastructure)
+wable clean                # Destroy all cloud resources
 ```
+
+> **Important:** After rebuilding the container image (`wable build`), you must clean the old deployment with `wable clean --deployments` before redeploying. This ensures the new image is used instead of the cached deployment.
 
 ---
 
@@ -139,7 +146,7 @@ wable init   --project PROJECT [--region REGION] [--bucket BUCKET] [--provider P
 wable build  [--provider PROVIDER]
 wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [-w WORKERS] [-o OUTPUT]
 wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--reset]
-wable clean  [--provider PROVIDER]
+wable clean  [--provider PROVIDER] [--deployments]
 ```
 
 ---
