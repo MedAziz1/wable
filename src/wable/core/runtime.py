@@ -1,10 +1,27 @@
 """Runtime management functionality for Wable."""
 
+from .deploy_status import DeployStatus
+
+
+class DeploymentTracker:
+    """Simple class to track deployment status."""
+    def __init__(self):
+        self.status = DeployStatus.DEPLOYED
+    
+    def set_status(self, status: DeployStatus):
+        self.status = status
+    
+    def get_status(self) -> DeployStatus:
+        return self.status
+
 
 def _patch_gcp_cloudrun_backend():
     """Monkey patch to add Artifact Registry support to Lithops GCP Cloud Run backend."""
     try:
         from lithops.serverless.backends.gcp_cloudrun import cloudrun
+        
+        # Create tracker instance
+        tracker = DeploymentTracker()
         
         def patched_format_image_name(self, runtime_name):
             """
@@ -17,28 +34,58 @@ def _patch_gcp_cloudrun_backend():
             else:
                 return runtime_name
         
-        # Apply the patch
+        original_deploy_runtime = cloudrun.GCPCloudRunBackend.deploy_runtime
+
+        def patched_deploy_runtime(self, runtime_name, memory, timeout):
+            try:
+                tracker.set_status(DeployStatus.DEPLOYED)
+                return original_deploy_runtime(self, runtime_name, memory, timeout)
+            except Exception as exc:
+                error_str = str(exc).lower()
+                if any(token in error_str for token in ('409', 'already exists', 'conflict', 'alreadyexists')):
+                    print(f"Runtime already exists: {runtime_name}")
+                    tracker.set_status(DeployStatus.ALREADY_EXISTS)
+                    return
+                if any(token in error_str for token in ('503', 'service unavailable', 'unable to extract metadata')):
+                    from .cloudrun_utils import check_service_exists_by_image
+                    if check_service_exists_by_image(self.project_name, self.region, runtime_name):
+                        print(f"Runtime already exists: {runtime_name}")
+                        tracker.set_status(DeployStatus.ALREADY_EXISTS)
+                        return
+                tracker.set_status(DeployStatus.FAILED)
+                raise
+
         cloudrun.GCPCloudRunBackend._format_image_name = patched_format_image_name
+        cloudrun.GCPCloudRunBackend.deploy_runtime = patched_deploy_runtime
+        
+        # Store the tracker instance
+        _patch_gcp_cloudrun_backend.tracker = tracker
         
     except ImportError:
-        # Lithops not installed or different version
-        pass
+        _patch_gcp_cloudrun_backend.tracker = DeploymentTracker()
+        _patch_gcp_cloudrun_backend.tracker.set_status(DeployStatus.FAILED)
 
 
 def check_runtime_exists(config: dict) -> bool:
-    """Check if the Lithops runtime is deployed."""
+    """Check if the Lithops runtime is deployed via Cloud Run SDK."""
     try:
-        # Create a FunctionExecutor to check runtime
-        from lithops import FunctionExecutor
-        fexec = FunctionExecutor(config=config)
-        # Try to get runtime info - this will fail if runtime doesn't exist
-        runtime_info = fexec.compute_handler.get_runtime_info()
-        return runtime_info is not None
+        backend_name = config['lithops']['backend']
+        backend_config = config.get(backend_name, {})
+        runtime_name = backend_config.get('runtime')
+        if not runtime_name:
+            return False
+        gcp_config = config.get('gcp', {})
+        project_name = gcp_config.get('project_name')
+        region = gcp_config.get('region')
+        if not project_name or not region:
+            return False
+        from .cloudrun_utils import check_service_exists_by_image
+        return check_service_exists_by_image(project_name, region, runtime_name)
     except Exception:
         return False
 
 
-def deploy_runtime(config: dict) -> None:
+def deploy_runtime(config: dict) -> DeployStatus:
     """Deploy the Lithops runtime."""
     # Apply monkey patch for Artifact Registry support
     _patch_gcp_cloudrun_backend()
@@ -59,11 +106,16 @@ def deploy_runtime(config: dict) -> None:
     memory = backend_config.get('runtime_memory', 256)
     timeout = backend_config.get('runtime_timeout', 540)
     
-    fexec.compute_handler.deploy_runtime(
-        runtime_name=runtime_name,
-        memory=memory,
-        timeout=timeout
-    )
+    try:
+        fexec.compute_handler.deploy_runtime(
+            runtime_name=runtime_name,
+            memory=memory,
+            timeout=timeout
+        )
+        # Get the deployment status from the tracker
+        return getattr(_patch_gcp_cloudrun_backend, 'tracker', DeploymentTracker()).get_status()
+    except Exception:
+        return DeployStatus.FAILED
 
 
 def ensure_runtime_deployed(config: dict) -> None:

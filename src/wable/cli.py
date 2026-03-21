@@ -242,8 +242,15 @@ def deploy(provider: str):
     
     # Deploy the runtime
     try:
-        deploy_runtime(lithops_cfg)
-        console.print("[green]Done.[/green] Runtime deployed successfully.")
+        from wable.core.runtime import deploy_runtime, DeployStatus
+        status = deploy_runtime(lithops_cfg)
+        
+        if status == DeployStatus.ALREADY_EXISTS:
+            console.print("[green]Done.[/green] Runtime already exists.")
+        elif status == DeployStatus.DEPLOYED:
+            console.print("[green]Done.[/green] Runtime deployed successfully.")
+        else:
+            raise click.ClickException("Runtime deployment failed.")
     except Exception as exc:
         raise click.ClickException(f"Runtime deployment failed: {exc}") from exc
 
@@ -256,26 +263,26 @@ def deploy(provider: str):
     type=click.Choice(list(PROVIDERS)),
     help="Cloud provider",
 )
-@click.option("--workers", is_flag=True, help="Only clean up Lithops worker services, not all infrastructure.")
+@click.option("--deployments", is_flag=True, help="Only clean up Lithops worker services, not all infrastructure.")
 @click.pass_context
-def clean(ctx: click.Context, provider: str, workers: bool):
-    """Destroy provisioned cloud resources. Use --workers to only remove Lithops worker services."""
+def clean(ctx: click.Context, provider: str, deployments: bool):
+    """Destroy provisioned cloud resources. Use --deployments to only remove Lithops worker services."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    if workers:
+    if deployments:
         console.print(f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider}[/cyan])")
         p = _load_provider(provider)
         lithops_cfg = p.lithops_config(state)
         
         try:
-            from wable.core.gcp_runner import cleanup_jobs_gcp
+            from wable.core.cloudrun_utils import cleanup_jobs_gcp
             project_id = lithops_cfg['gcp']['project_name']
             region = lithops_cfg['gcp']['region']
             
-            deleted_count = cleanup_jobs_gcp(project_id, region, prefix="wable-job-")
+            deleted_count = cleanup_jobs_gcp(project_id, region, prefix="lithops-worker-")
             
             console.print(f"[green]Done.[/green] Removed {deleted_count} worker jobs.")
         except Exception as exc:
