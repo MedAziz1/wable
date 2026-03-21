@@ -1,7 +1,7 @@
 import uuid
 from pathlib import Path
 
-import click
+import typer
 from rich.console import Console
 
 from wable import __version__
@@ -26,35 +26,35 @@ def _load_provider(name: str):
 
     path = PROVIDERS.get(name)
     if not path:
-        raise click.ClickException(f"Unknown provider '{name}'. Available: {', '.join(PROVIDERS)}")
+        raise typer.BadParameter(f"Unknown provider '{name}'. Available: {', '.join(PROVIDERS)}")
     module_path, class_name = path.rsplit(".", 1)
     module = importlib.import_module(module_path)
     return getattr(module, class_name)()
 
 
-@click.group()
-@click.version_option(__version__, prog_name="wable")
-def cli():
-    pass
+app = typer.Typer(help="Wable - Parallel cloud command runner")
+
+@app.callback(invoke_without_command=True)
+def main(
+    version: bool = typer.Option(False, "--version", help="Show version and exit"),
+    ctx: typer.Context = typer.Context
+):
+    """Wable - Parallel cloud command runner"""
+    if version:
+        typer.echo(f"wable {__version__}")
+        raise typer.Exit()
+    elif ctx.invoked_subcommand is None:
+        # Show help if no command provided
+        typer.echo(ctx.get_help())
 
 
-@cli.command()
-@click.option("--project", "-p", required=True, help="GCP project ID")
-@click.option("--region", "-r", default="us-central1", show_default=True, help="GCP region")
-@click.option(
-    "--bucket",
-    "-b",
-    default="",
-    help="GCS bucket name (default: wable-<random>)",
-)
-@click.option(
-    "--provider",
-    default="gcp",
-    show_default=True,
-    type=click.Choice(list(PROVIDERS)),
-    help="Cloud provider",
-)
-def init(project: str, region: str, bucket: str, provider: str):
+@app.command()
+def init(
+    project: str = typer.Option(..., "--project", "-p", help="GCP project ID"),
+    region: str = typer.Option("us-central1", "--region", "-r", help="GCP region"),
+    bucket: str = typer.Option("", "--bucket", "-b", help="GCS bucket name (default: wable-<random>)"),
+    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+):
     """Provision cloud resources and configure Lithops."""
     if not bucket:
         bucket = f"wable-{uuid.uuid4().hex[:8]}"
@@ -69,7 +69,7 @@ def init(project: str, region: str, bucket: str, provider: str):
     try:
         state = p.init(project_id=project, region=region, bucket_name=bucket)
     except Exception as exc:
-        raise click.ClickException(f"Terraform provisioning failed: {exc}") from exc
+        raise typer.Exit(f"Terraform provisioning failed: {exc}")
 
     save_state(state)
     lithops_cfg = p.lithops_config(state)
@@ -82,18 +82,19 @@ def init(project: str, region: str, bucket: str, provider: str):
     console.print("\nNext: run [bold]wable build[/bold] to build and push the container runtime.")
 
 
-@cli.command()
-@click.option("--cmd", "-c", required=True, help="Command template. Use {INPUT} as placeholder for chunk path.")
-@click.option("--input", "-i", "input_file", default=None, type=click.Path(exists=True, path_type=Path), help="Input file to split across workers")
-@click.option("--split", "-s", "lines_per_chunk", default=None, type=int, help="Lines per chunk (overrides --workers-based split)")
-@click.option("--workers", "-w", default=10, show_default=True, type=int, help="Number of parallel workers (ignored if --split is set)")
-@click.option("--output", "-o", "output_file", default=None, type=click.Path(path_type=Path), help="Write aggregated output to file")
-def run(cmd: str, input_file: Path | None, lines_per_chunk: int | None, workers: int, output_file: Path | None):
+@app.command()
+def run(
+    cmd: str = typer.Option(..., "--cmd", "-c", help="Command template. Use {INPUT} as placeholder for chunk path."),
+    input_file: Path = typer.Option(None, "--input", "-i", exists=True, help="Input file to split across workers"),
+    lines_per_chunk: int = typer.Option(None, "--split", "-s", help="Lines per chunk (overrides --workers-based split)"),
+    workers: int = typer.Option(10, "--workers", "-w", help="Number of parallel workers (ignored if --split is set)"),
+    output_file: Path = typer.Option(None, "--output", "-o", help="Write aggregated output to file")
+):
     """Execute a command across parallel cloud workers."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise typer.Exit(str(exc))
 
     # Load Lithops config
     from wable.config import load_lithops_config
@@ -111,7 +112,7 @@ def run(cmd: str, input_file: Path | None, lines_per_chunk: int | None, workers:
                 bucket_name=state["bucket_name"],
             )
         except Exception as exc:
-            raise click.ClickException(f"Failed to upload chunks: {exc}") from exc
+            raise typer.Exit(f"Failed to upload chunks: {exc}")
         console.print(f"  chunks  : [cyan]{len(gcs_paths)}[/cyan]")
     else:
         console.print("[bold]Running[/bold] single command on 1 worker")
@@ -128,20 +129,15 @@ def run(cmd: str, input_file: Path | None, lines_per_chunk: int | None, workers:
         console.print(f"\n[green]Output saved →[/green] [cyan]{output_file}[/cyan]")
 
 
-@cli.command()
-@click.option(
-    "--provider",
-    default="gcp",
-    show_default=True,
-    type=click.Choice(list(PROVIDERS)),
-    help="Cloud provider",
-)
-def build(provider: str):
+@app.command()
+def build(
+    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+):
     """Build and push the container runtime image to the registry."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise typer.Exit(str(exc))
 
     p = _load_provider(provider)
 
@@ -150,9 +146,9 @@ def build(provider: str):
     try:
         image_url = p.build_image(state)
     except NotImplementedError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise typer.Exit(str(exc))
     except Exception as exc:
-        raise click.ClickException(f"Docker build failed: {exc}") from exc
+        raise typer.Exit(f"Docker build failed: {exc}")
 
     console.print(f"  image   : [cyan]{image_url}[/cyan]")
     console.print("[bold]Pushing image...[/bold]")
@@ -160,7 +156,7 @@ def build(provider: str):
     try:
         p.push_image(state)
     except Exception as exc:
-        raise click.ClickException(f"Docker push failed: {exc}") from exc
+        raise typer.Exit(f"Docker push failed: {exc}")
 
     state["runtime_image"] = image_url
     save_state(state)
@@ -172,20 +168,15 @@ def build(provider: str):
     console.print(f"  image   : [cyan]{image_url}[/cyan]")
 
 
-@cli.command()
-@click.option(
-    "--provider",
-    default="gcp",
-    show_default=True,
-    type=click.Choice(list(PROVIDERS)),
-    help="Cloud provider",
-)
-def status(provider: str):
+@app.command()
+def status(
+    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+):
     """Check the status of the deployed runtime."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise typer.Exit(str(exc))
 
     p = _load_provider(provider)
     lithops_cfg = p.lithops_config(state)
@@ -209,23 +200,18 @@ def status(provider: str):
         console.print("\n[yellow]Run 'wable deploy' to deploy the runtime.[/yellow]")
 
 
-@cli.command()
-@click.option(
-    "--provider",
-    default="gcp",
-    show_default=True,
-    type=click.Choice(list(PROVIDERS)),
-    help="Cloud provider",
-)
-def deploy(provider: str):
+@app.command()
+def deploy(
+    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+):
     """Deploy the Lithops runtime to the cloud."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise typer.Exit(str(exc))
 
     if not state.get("runtime_image"):
-        raise click.ClickException(
+        raise typer.Exit(
             "No runtime image found. Run 'wable build' first to build and push the runtime image."
         )
 
@@ -250,27 +236,21 @@ def deploy(provider: str):
         elif status == DeployStatus.DEPLOYED:
             console.print("[green]Done.[/green] Runtime deployed successfully.")
         else:
-            raise click.ClickException("Runtime deployment failed.")
+            raise typer.Exit("Runtime deployment failed.")
     except Exception as exc:
-        raise click.ClickException(f"Runtime deployment failed: {exc}") from exc
+        raise typer.Exit(f"Runtime deployment failed: {exc}")
 
 
-@cli.command()
-@click.option(
-    "--provider",
-    default="gcp",
-    show_default=True,
-    type=click.Choice(list(PROVIDERS)),
-    help="Cloud provider",
-)
-@click.option("--deployments", is_flag=True, help="Only clean up Lithops worker services, not all infrastructure.")
-@click.pass_context
-def clean(ctx: click.Context, provider: str, deployments: bool):
+@app.command()
+def clean(
+    provider: str = typer.Option("gcp", "--provider", help="Cloud provider"),
+    deployments: bool = typer.Option(False, "--deployments", help="Only clean up Lithops worker services, not all infrastructure.")
+):
     """Destroy provisioned cloud resources. Use --deployments to only remove Lithops worker services."""
     try:
         state = load_state()
     except FileNotFoundError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise typer.Exit(str(exc))
 
     if deployments:
         console.print(f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider}[/cyan])")
@@ -286,10 +266,10 @@ def clean(ctx: click.Context, provider: str, deployments: bool):
             
             console.print(f"[green]Done.[/green] Removed {deleted_count} worker jobs.")
         except Exception as exc:
-            raise click.ClickException(f"Worker cleanup failed: {exc}") from exc
+            raise typer.Exit(f"Worker cleanup failed: {exc}")
         return
 
-    click.confirm("This will destroy all provisioned resources. Continue?", abort=True)
+    typer.confirm("This will destroy all provisioned resources. Continue?", abort=True)
     console.print(f"[bold]Destroying resources[/bold] (provider=[cyan]{provider}[/cyan])")
 
     p = _load_provider(provider)
@@ -297,20 +277,21 @@ def clean(ctx: click.Context, provider: str, deployments: bool):
     try:
         p.clean(state)
     except Exception as exc:
-        raise click.ClickException(f"Terraform destroy failed: {exc}") from exc
+        raise typer.Exit(f"Terraform destroy failed: {exc}")
 
     delete_state()
     console.print("[green]Done.[/green] All resources destroyed.")
 
 
-@cli.command()
-@click.option("--memory", type=int, help="Runtime memory per worker (MB)")
-@click.option("--timeout", type=int, help="Runtime timeout per execution (seconds)")
-@click.option("--workers", type=int, help="Maximum concurrent workers")
-@click.option("--log-level", type=click.Choice(["INFO", "WARNING", "ERROR"]), help="Log level")
-@click.option("--reset", is_flag=True, help="Reset to default configuration")
-def config(memory: int, timeout: int, workers: int, log_level: str, reset: bool):
-    """Configure Lithops settings for performance tuning."""
+@app.command()
+def config(
+    memory: int = typer.Option(None, "--memory", help="Runtime memory per worker (MB)"),
+    timeout: int = typer.Option(None, "--timeout", help="Runtime timeout per execution (seconds)"),
+    workers: int = typer.Option(None, "--workers", help="Maximum concurrent workers"),
+    log_level: str = typer.Option(None, "--log-level", help="Log level"),
+    reset: bool = typer.Option(False, "--reset", help="Reset to default configuration")
+):
+    """Configure Lithops runtime settings."""
     import yaml
     from pathlib import Path
     

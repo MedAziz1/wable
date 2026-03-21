@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Serverless downpour for pentesting at scale"
 requires-python = ">=3.10"
 dependencies = [
-    "click>=8.1",
+    "typer>=0.9",
     "lithops[gcp]>=2.7",
     "google-cloud-storage>=2.10",
     "google-cloud-run>=0.10",
@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.scripts]
-wable = "wable.cli:cli"
+wable = "wable.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wable"]
