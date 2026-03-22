@@ -9,11 +9,15 @@ from google.api_core import exceptions
 
 from .base import Provider
 
-TERRAFORM_DIR = Path(__file__).parent.parent.parent.parent / "terraform"
-DOCKER_DIR = Path(__file__).parent.parent.parent.parent / "docker"
-CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "config"
 IMAGE_NAME = "wable-runtime"
 IMAGE_TAG = "latest"
+OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
+
+
+def _get_package_dir(subdir: str) -> Path:
+    """Get path to package data directory."""
+    return PROJECT_ROOT / subdir
 
 
 class GCPProvider(Provider):
@@ -29,10 +33,11 @@ class GCPProvider(Provider):
         for k, v in tf_vars.items():
             var_args += ["-var", f"{k}={v}"]
 
-        _tf(["init", "-input=false"], cwd=TERRAFORM_DIR)
-        _tf(["apply", "-auto-approve", "-input=false"] + var_args, cwd=TERRAFORM_DIR)
+        terraform_dir = _get_package_dir("terraform")
+        _tf(["init", "-input=false"], cwd=terraform_dir)
+        _tf(["apply", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
-        outputs = _tf_outputs(TERRAFORM_DIR)
+        outputs = _tf_outputs(terraform_dir)
         sa_email = outputs.get("service_account_email", "")
         
         # Generate JSON key for the service account using SDK
@@ -73,43 +78,31 @@ class GCPProvider(Provider):
         }
 
     def clean(self, state: dict) -> None:
-        # Clean up Cloud Run services running our image
         try:
             client = run_v2.ServicesClient()
             parent = f"projects/{state['project_id']}/locations/{state['region']}"
             
-            # List all services
             services = client.list_services(parent=parent)
             
-            # Delete services running our image
             for service in services:
-                # Check if service is running our wable-runtime image
                 container_image = service.template.containers[0].image
                 if IMAGE_NAME in container_image:
                     try:
                         client.delete_service(name=service.name)
                     except exceptions.NotFound:
-                        # Service already deleted
                         pass
                     except Exception:
-                        # Continue with other services if one fails
                         pass
         except Exception:
-            # If SDK fails, continue with other cleanup
             pass
 
-        # Clean up container image using SDK
         if state.get("runtime_image"):
             try:
                 client = artifactregistry_v1.ArtifactRegistryClient()
-                # Parse image path: us-central1-docker.pkg.dev/project/repo/image:tag
-                image_parts = state["runtime_image"].split('/')
-                region = image_parts[0].split('-')[0] + '-' + image_parts[0].split('-')[1]
-                project = image_parts[1]
-                repo = image_parts[2]
-                image = image_parts[3]
+                _, project, repo, image = state["runtime_image"].split('/')
+                region = state["runtime_image"].split('-docker.pkg.dev')[0]
+                image = image.split(':')[0]
                 
-                # Delete the image
                 image_path = f"projects/{project}/locations/{region}/repositories/{repo}/packages/{image}"
                 client.delete_package(name=image_path)
                 
@@ -125,13 +118,15 @@ class GCPProvider(Provider):
             "-var", f"region={state['region']}",
             "-var", f"bucket_name={state['bucket_name']}",
         ]
-        _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=TERRAFORM_DIR)
+        terraform_dir = _get_package_dir("terraform")
+        _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
     def lithops_config(self, state: dict) -> dict:
         """Generate Lithops configuration from template."""
         import yaml
         
-        config_file = CONFIG_DIR / "lithops.yaml"
+        config_dir = _get_package_dir("config")
+        config_file = config_dir / "lithops.yaml"
         
         if not config_file.exists():
             raise FileNotFoundError(
@@ -159,9 +154,10 @@ class GCPProvider(Provider):
     def build_image(self, state: dict) -> str:
         from python_on_whales import docker
         
+        docker_dir = _get_package_dir("docker")
         image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
         # load=True is required when using platforms/buildx to load the image into the local docker daemon
-        docker.build(str(DOCKER_DIR), tags=[image_url], platforms=["linux/amd64"], load=True)
+        docker.build(str(docker_dir), tags=[image_url], platforms=["linux/amd64"], load=True)
         return image_url
 
     def push_image(self, state: dict) -> None:
@@ -169,10 +165,9 @@ class GCPProvider(Provider):
         from google.auth.transport.requests import Request
         from google.oauth2 import service_account
         
-        # Get OAuth2 access token for Artifact Registry
         credentials = service_account.Credentials.from_service_account_file(
             state['credentials_path'],
-            scopes=['https://www.googleapis.com/auth/cloud-platform']
+            scopes=[OAUTH_SCOPE]
         )
         auth_req = Request()
         credentials.refresh(auth_req)
