@@ -1,4 +1,3 @@
-import math
 import uuid
 from pathlib import Path
 
@@ -8,8 +7,7 @@ from google.cloud import storage
 def split_and_upload(
     input_file: Path,
     bucket_name: str,
-    workers: int,
-    lines_per_chunk: int | None = None,
+    lines_per_chunk: int = 100,
 ) -> list[str]:
     lines = input_file.read_text().splitlines()
     lines = [line for line in lines if line.strip()]
@@ -17,10 +15,7 @@ def split_and_upload(
     if not lines:
         raise ValueError(f"Input file '{input_file}' is empty.")
 
-    if lines_per_chunk:
-        chunk_size = lines_per_chunk
-    else:
-        chunk_size = max(1, math.ceil(len(lines) / workers))
+    chunk_size = max(1, lines_per_chunk)
 
     chunks = [lines[i : i + chunk_size] for i in range(0, len(lines), chunk_size)]
 

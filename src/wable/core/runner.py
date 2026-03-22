@@ -1,4 +1,3 @@
-import time
 from pathlib import Path
 
 import lithops
@@ -62,30 +61,18 @@ def run_command(
     ]
 
     try:
-        futures = fexec.map(_worker, iterdata)
+        fexec.map(_worker, iterdata)
+        results = fexec.get_result()
 
-        out_lines: list[str] = []
-        pending = list(futures)
+        if not isinstance(results, list):
+            results = [results]
 
-        while pending:
-            fs_done, pending = fexec.wait(
-                pending,
-                throw_except=False,
-                return_when=1,  # 1 = FIRST_COMPLETED in Lithops wait module
-            )
-            for fut in fs_done:
-                try:
-                    result = fut.result(throw_except=False)
-                except Exception as exc:
-                    result = f"[ERROR] {exc}"
-                if result:
-                    print(result)
-                    out_lines.append(result)
-            if pending:
-                time.sleep(0.2)
+        out_lines = [r for r in results if r]
+
+        for line in out_lines:
+            print(line)
 
         if output_file and out_lines:
             output_file.write_text("\n".join(out_lines) + "\n")
     finally:
-        # Clean up Lithops resources
         fexec.clean(clean_cloudobjects=False, on_exit=True)

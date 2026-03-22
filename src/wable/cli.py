@@ -160,8 +160,7 @@ def init(
 def run(
     cmd: str = typer.Option(..., "--cmd", "-c", help="Command template. Use {INPUT} as placeholder for chunk path."),
     input_file: Path = typer.Option(None, "--input", "-i", exists=True, help="Input file to split across workers"),
-    lines_per_chunk: int = typer.Option(None, "--split", "-s", help="Lines per chunk (overrides --workers-based split)"),
-    workers: int = typer.Option(10, "--workers", "-w", help="Number of parallel workers (ignored if --split is set)"),
+    lines_per_chunk: int = typer.Option(100, "--split", "-s", help="Number of lines per chunk"),
     output_file: Path = typer.Option(None, "--output", "-o", help="Write aggregated output to file")
 ):
     """Execute a command across parallel cloud workers."""
@@ -176,12 +175,11 @@ def run(
     gcs_paths: list[str] | None = None
 
     if input_file:
-        console.print(f"[bold]Splitting[/bold] [cyan]{input_file}[/cyan] → [cyan]{workers}[/cyan] workers")
+        console.print(f"[bold]Splitting[/bold] [cyan]{input_file}[/cyan] ({lines_per_chunk} lines/chunk)")
         try:
             gcs_paths = split_and_upload(
                 input_file=input_file,
                 lines_per_chunk=lines_per_chunk,
-                workers=workers,
                 bucket_name=state["bucket_name"],
             )
         except Exception as exc:
