@@ -169,32 +169,42 @@ def run(
     except FileNotFoundError as exc:
         raise typer.Exit(str(exc))
 
+    provider = _load_provider(state["provider"])
+    provider.apply_patches()
+
     from wable.config import load_lithops_config
     lithops_cfg = load_lithops_config()
 
-    gcs_paths: list[str] | None = None
+    chunk_keys: list[str] | None = None
 
     if input_file:
         console.print(f"[bold]Splitting[/bold] [cyan]{input_file}[/cyan] ({lines_per_chunk} lines/chunk)")
         try:
-            gcs_paths = split_and_upload(
+            run_id, chunk_keys = split_and_upload(
                 input_file=input_file,
                 lines_per_chunk=lines_per_chunk,
                 bucket_name=state["bucket_name"],
+                config=lithops_cfg,
             )
         except Exception as exc:
             raise typer.Exit(f"Failed to upload chunks: {exc}")
-        console.print(f"  chunks  : [cyan]{len(gcs_paths)}[/cyan]")
+        console.print(f"  chunks  : [cyan]{len(chunk_keys)}[/cyan]")
     else:
         console.print("[bold]Running[/bold] single command on 1 worker")
 
     console.print(f"  cmd     : [dim]{cmd}[/dim]\n")
 
     try:
-        run_command(cmd=cmd, gcs_paths=gcs_paths, output_file=output_file, config=lithops_cfg)
+        run_command(
+            cmd=cmd,
+            bucket_name=state["bucket_name"],
+            chunk_keys=chunk_keys,
+            output_file=output_file,
+            config=lithops_cfg,
+        )
     finally:
-        if gcs_paths:
-            delete_chunks(gcs_paths)
+        if chunk_keys:
+            delete_chunks(state["bucket_name"], chunk_keys, config=lithops_cfg)
 
     if output_file:
         console.print(f"\n[green]Output saved →[/green] [cyan]{output_file}[/cyan]")
@@ -288,9 +298,9 @@ def deploy(
     console.print(f"[bold]Deploying runtime[/bold] (provider=[cyan]{provider_name}[/cyan])")
     
     provider = _load_provider(provider_name)
+    provider.apply_patches()
     lithops_cfg = provider.lithops_config(state)
     
-    # Update Lithops config
     write_lithops_config(lithops_cfg)
     
     try:
@@ -403,7 +413,7 @@ def config(
     LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     LITHOPS_CONFIG_FILE.write_text(yaml.dump(cfg, default_flow_style=False))
     
-    console.print(f"[green]Configuration updated:[/green]")
+    console.print("[green]Configuration updated:[/green]")
     for change in changes:
         console.print(f"  • {change}")
     

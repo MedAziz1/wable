@@ -3,25 +3,6 @@
 from .deploy_status import DeployStatus
 
 
-def _patch_gcp_cloudrun_backend():
-    """Monkey patch to add Artifact Registry support to Lithops GCP Cloud Run backend."""
-    try:
-        from lithops.serverless.backends.gcp_cloudrun import cloudrun
-
-        def patched_format_image_name(self, runtime_name):
-            if 'pkg.dev' not in runtime_name:
-                country = self.region.split('-')[0]
-                result = f'{country}.pkg.dev/{self.project_name}/{runtime_name}'
-            else:
-                result = runtime_name
-            return result
-
-        cloudrun.GCPCloudRunBackend._format_image_name = patched_format_image_name
-
-    except ImportError:
-        pass
-
-
 def check_runtime_exists(config: dict) -> bool:
     """Check if the Lithops runtime is deployed via Cloud Run SDK."""
     try:
@@ -43,8 +24,6 @@ def check_runtime_exists(config: dict) -> bool:
 
 def deploy_runtime(config: dict) -> tuple:
     """Deploy the Lithops runtime. Returns (DeployStatus, service_name)."""
-    _patch_gcp_cloudrun_backend()
-
     backend_name = config['lithops']['backend']
     backend_config = config.get(backend_name, {})
 

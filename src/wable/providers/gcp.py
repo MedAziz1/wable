@@ -151,6 +151,10 @@ class GCPProvider(Provider):
         
         return yaml.safe_load(rendered)
 
+    def apply_patches(self) -> None:
+        from wable.core.patches import patch_image_name_format
+        patch_image_name_format()
+
     def build_image(self, state: dict) -> str:
         from python_on_whales import docker
         

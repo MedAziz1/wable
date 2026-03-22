@@ -16,6 +16,10 @@ class Provider(ABC):
     def lithops_config(self, state: dict) -> dict:
         """Return a Lithops-compatible config dict for this provider."""
 
+    def apply_patches(self) -> None:
+        """Apply Lithops backend patches for this provider. No-op by default."""
+        pass
+
     def build_image(self, state: dict) -> str:
         """Build the container runtime image. Returns the image URL.
         Override in providers that support container runtimes.

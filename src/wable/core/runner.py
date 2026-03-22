@@ -1,35 +1,28 @@
+from dataclasses import dataclass
 from pathlib import Path
 
 import lithops
 
-from .patches import patch_image_name_format
-from .runtime import _patch_gcp_cloudrun_backend
+
+@dataclass
+class WorkerArgs:
+    cmd_template: str
+    bucket_name: str | None
+    chunk_key: str | None
 
 
-
-
-def _worker(cmd_template: str, gcs_path: str | None) -> str:
+def _worker(args: WorkerArgs, storage) -> str:
     import subprocess
     import tempfile
 
-    if gcs_path is None:
-        cmd = cmd_template
+    if args.chunk_key is None:
+        cmd = args.cmd_template
     else:
-        from google.cloud import storage
-
-        gcs_path = gcs_path.removeprefix("gs://")
-        bucket_name, blob_name = gcs_path.split("/", 1)
-        client = storage.Client()
-        bucket = client.bucket(bucket_name)
-        blob = bucket.blob(blob_name)
-
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".txt", delete=False
-        ) as tmp:
-            tmp.write(blob.download_as_text())
+        data = storage.get_object(args.bucket_name, args.chunk_key)
+        with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tmp:
+            tmp.write(data)
             tmp_path = tmp.name
-
-        cmd = cmd_template.replace("{INPUT}", tmp_path)
+        cmd = args.cmd_template.replace("{INPUT}", tmp_path)
 
     result = subprocess.run(
         cmd,
@@ -45,19 +38,16 @@ def _worker(cmd_template: str, gcs_path: str | None) -> str:
 
 def run_command(
     cmd: str,
-    gcs_paths: list[str] | None,
+    bucket_name: str | None,
+    chunk_keys: list[str] | None,
     output_file: Path | None,
     config: dict | None = None,
 ) -> None:
-    # Apply monkey patches for Artifact Registry image name format and deploy_runtime error handling
-    _patch_gcp_cloudrun_backend()
-    patch_image_name_format()
-    
     fexec = lithops.FunctionExecutor(config=config)
 
     iterdata = [
-        {"cmd_template": cmd, "gcs_path": p}
-        for p in (gcs_paths or [None])
+        {"args": WorkerArgs(cmd_template=cmd, bucket_name=bucket_name, chunk_key=k)}
+        for k in (chunk_keys or [None])
     ]
 
     try:

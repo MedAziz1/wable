@@ -1,14 +1,17 @@
 import uuid
 from pathlib import Path
 
-from google.cloud import storage
+from lithops import Storage
+
+CHUNK_PREFIX = "wable-chunks"
 
 
 def split_and_upload(
     input_file: Path,
     bucket_name: str,
+    config: dict,
     lines_per_chunk: int = 100,
-) -> list[str]:
+) -> tuple[str, list[str]]:
     lines = input_file.read_text().splitlines()
     lines = [line for line in lines if line.strip()]
 
@@ -16,33 +19,22 @@ def split_and_upload(
         raise ValueError(f"Input file '{input_file}' is empty.")
 
     chunk_size = max(1, lines_per_chunk)
-
     chunks = [lines[i : i + chunk_size] for i in range(0, len(lines), chunk_size)]
 
     run_id = uuid.uuid4().hex[:8]
-    client = storage.Client()
-    bucket = client.bucket(bucket_name)
-    gcs_paths: list[str] = []
+    storage = Storage(config=config)
+    keys: list[str] = []
 
     for idx, chunk in enumerate(chunks):
-        blob_name = f"wable-chunks/{run_id}/chunk_{idx:04d}.txt"
-        blob = bucket.blob(blob_name)
-        blob.upload_from_string("\n".join(chunk))
-        gcs_paths.append(f"gs://{bucket_name}/{blob_name}")
+        key = f"{CHUNK_PREFIX}/{run_id}/chunk_{idx:04d}.txt"
+        storage.put_object(bucket_name, key, body="\n".join(chunk))
+        keys.append(key)
 
-    return gcs_paths
+    return run_id, keys
 
 
-def delete_chunks(gcs_paths: list[str]) -> None:
-    if not gcs_paths:
+def delete_chunks(bucket_name: str, keys: list[str], config: dict) -> None:
+    if not keys:
         return
-    client = storage.Client()
-    for path in gcs_paths:
-        path = path.removeprefix("gs://")
-        bucket_name, blob_name = path.split("/", 1)
-        bucket = client.bucket(bucket_name)
-        blob = bucket.blob(blob_name)
-        try:
-            blob.delete()
-        except Exception:
-            pass
+    storage = Storage(config=config)
+    storage.delete_objects(bucket_name, keys)
