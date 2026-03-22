@@ -85,6 +85,27 @@ def _cleanup_worker_jobs(lithops_cfg: dict) -> int:
     return deleted_count
 
 
+def _load_config_from_file(file_path: Path) -> None:
+    """Load Lithops configuration from a YAML file and save it."""
+    from wable.config import LITHOPS_CONFIG_FILE
+    import yaml
+    
+    console.print(f"[bold]Loading configuration from:[/bold] {file_path}")
+    try:
+        with open(file_path, 'r') as f:
+            new_cfg = yaml.safe_load(f)
+        if not new_cfg:
+            console.print("[red]Invalid or empty configuration file.[/red]")
+            raise typer.Exit(1)
+        
+        LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LITHOPS_CONFIG_FILE.write_text(yaml.dump(new_cfg, default_flow_style=False))
+        console.print(f"[green]Configuration loaded and saved to:[/green] {LITHOPS_CONFIG_FILE}")
+    except Exception as exc:
+        console.print(f"[red]Failed to load configuration:[/red] {exc}")
+        raise typer.Exit(1)
+
+
 app = typer.Typer(help="Wable - Parallel cloud command runner")
 
 @app.callback(invoke_without_command=True)
@@ -343,21 +364,8 @@ def config(
     import yaml
     
     if file:
-        console.print(f"[bold]Loading configuration from:[/bold] {file}")
-        try:
-            with open(file, 'r') as f:
-                new_cfg = yaml.safe_load(f)
-            if not new_cfg:
-                console.print("[red]Invalid or empty configuration file.[/red]")
-                raise typer.Exit(1)
-            
-            LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            LITHOPS_CONFIG_FILE.write_text(yaml.dump(new_cfg, default_flow_style=False))
-            console.print(f"[green]Configuration loaded and saved to:[/green] {LITHOPS_CONFIG_FILE}")
-            return
-        except Exception as exc:
-            console.print(f"[red]Failed to load configuration:[/red] {exc}")
-            raise typer.Exit(1)
+        _load_config_from_file(file)
+        return
     
     cfg = read_lithops_config()
     
@@ -370,31 +378,22 @@ def config(
         console.print(yaml.dump(cfg, default_flow_style=False))
         return
     
-    # Apply overrides
     changes = []
     
     if memory is not None:
-        if 'gcp_cloudrun' not in cfg:
-            cfg['gcp_cloudrun'] = {}
-        cfg['gcp_cloudrun']['runtime_memory'] = memory
+        cfg.setdefault('gcp_cloudrun', {})['runtime_memory'] = memory
         changes.append(f"memory: {memory}MB")
     
     if timeout is not None:
-        if 'gcp_cloudrun' not in cfg:
-            cfg['gcp_cloudrun'] = {}
-        cfg['gcp_cloudrun']['runtime_timeout'] = timeout
+        cfg.setdefault('gcp_cloudrun', {})['runtime_timeout'] = timeout
         changes.append(f"timeout: {timeout}s")
     
     if workers is not None:
-        if 'gcp_cloudrun' not in cfg:
-            cfg['gcp_cloudrun'] = {}
-        cfg['gcp_cloudrun']['max_workers'] = workers
+        cfg.setdefault('gcp_cloudrun', {})['max_workers'] = workers
         changes.append(f"workers: {workers}")
     
     if log_level is not None:
-        if 'lithops' not in cfg:
-            cfg['lithops'] = {}
-        cfg['lithops']['log_level'] = log_level
+        cfg.setdefault('lithops', {})['log_level'] = log_level
         changes.append(f"log_level: {log_level}")
     
     if not changes:

@@ -128,14 +128,17 @@ class GCPProvider(Provider):
         _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=TERRAFORM_DIR)
 
     def lithops_config(self, state: dict) -> dict:
-        # Load base config from YAML file
+        """Generate Lithops configuration from template."""
+        import yaml
+        
         config_file = CONFIG_DIR / "lithops.yaml"
         
         if not config_file.exists():
-            # Fallback to hardcoded config if file doesn't exist
-            return self._default_lithops_config(state)
+            raise FileNotFoundError(
+                f"Lithops config template not found at {config_file}. "
+                "This should be packaged with the wable installation."
+            )
         
-        import yaml
         with open(config_file, 'r') as f:
             config_content = f.read()
         
@@ -151,39 +154,7 @@ class GCPProvider(Provider):
             'DOCKER_SERVER': f"{state['region']}-docker.pkg.dev",
         })
         
-        cfg = yaml.safe_load(rendered)
-        
-        return cfg
-    
-    def _default_lithops_config(self, state: dict) -> dict:
-        """Fallback hardcoded config"""
-        cfg: dict = {
-            "lithops": {
-                "backend": "gcp_cloudrun",
-                "storage": "gcp_storage",
-                "log_level": "WARNING",
-                "data_limit": False,
-                "monitoring_interval": 2,
-            },
-            "gcp": {
-                "project_name": state["project_id"],
-                "region": state["region"],
-                "credentials_path": state.get("credentials_path"),
-            },
-            "gcp_cloudrun": {
-                "runtime_memory": 256,
-                "runtime_timeout": 540,
-                "max_workers": 800,
-            },
-            "gcp_storage": {
-                "storage_bucket": state["bucket_name"],
-            },
-        }
-        if state.get("runtime_image"):
-            cfg["gcp_cloudrun"]["runtime"] = state["runtime_image"]
-        else:
-            cfg["gcp_cloudrun"]["extra_packages"] = ["google-cloud-storage"]
-        return cfg
+        return yaml.safe_load(rendered)
 
     def build_image(self, state: dict) -> str:
         from python_on_whales import docker
