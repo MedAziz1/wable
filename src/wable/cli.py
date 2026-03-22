@@ -1,4 +1,5 @@
 import uuid
+import warnings
 from pathlib import Path
 
 import typer
@@ -14,14 +15,18 @@ from wable.config import (
 from wable.core.runner import run_command
 from wable.core.splitter import delete_chunks, split_and_upload
 
+warnings.filterwarnings("ignore", category=SyntaxWarning, module="lithops")
+
 console = Console()
 
 PROVIDERS = {
     "gcp": "wable.providers.gcp.GCPProvider",
 }
 
+GCS_CHUNK_PREFIX = "wable-chunks/"
 
-def _load_provider(name: str):
+
+def _load_provider(name: str) -> object:
     import importlib
 
     path = PROVIDERS.get(name)
@@ -30,6 +35,54 @@ def _load_provider(name: str):
     module_path, class_name = path.rsplit(".", 1)
     module = importlib.import_module(module_path)
     return getattr(module, class_name)()
+
+
+def _cleanup_gcs_chunks(bucket_name: str) -> int:
+    from google.cloud import storage
+    client = storage.Client()
+    bucket = client.bucket(bucket_name)
+    blobs = list(bucket.list_blobs(prefix=GCS_CHUNK_PREFIX))
+    if blobs:
+        bucket.delete_blobs(blobs)
+    return len(blobs)
+
+
+def _deploy_runtime(lithops_cfg: dict, state: dict) -> None:
+    """Deploy the Lithops runtime and update state with service name."""
+    from wable.core.runtime import deploy_runtime, DeployStatus
+    status, service_name = deploy_runtime(lithops_cfg)
+    
+    if status == DeployStatus.DEPLOYED:
+        console.print("[green]Done.[/green] Runtime deployed successfully.")
+        if service_name:
+            console.print(f"  service : [cyan]{service_name}[/cyan]")
+    elif status == DeployStatus.FAILED:
+        raise typer.Exit("Runtime deployment failed.")
+    
+    if service_name:
+        state["service_name"] = service_name
+        save_state(state)
+
+
+def _cleanup_worker_jobs(lithops_cfg: dict) -> int:
+    """Clean up Lithops worker jobs and clear runtime metadata cache."""
+    from wable.core.cloudrun_utils import cleanup_jobs_gcp
+    project_id = lithops_cfg['gcp']['project_name']
+    region = lithops_cfg['gcp']['region']
+    
+    deleted_count = cleanup_jobs_gcp(project_id, region, prefix="lithops-worker-")
+    
+    console.print(f"[green]Done.[/green] Removed {deleted_count} worker jobs.")
+    
+    # Clear cached metadata
+    import os
+    import shutil
+    cache_dir = os.path.expanduser("~/.lithops/cache/lithops.runtimes")
+    if os.path.exists(cache_dir):
+        shutil.rmtree(cache_dir)
+        console.print("[green]Cleared[/green] Lithops runtime metadata cache.")
+    
+    return deleted_count
 
 
 app = typer.Typer(help="Wable - Parallel cloud command runner")
@@ -53,26 +106,26 @@ def init(
     project: str = typer.Option(..., "--project", "-p", help="GCP project ID"),
     region: str = typer.Option("us-central1", "--region", "-r", help="GCP region"),
     bucket: str = typer.Option("", "--bucket", "-b", help="GCS bucket name (default: wable-<random>)"),
-    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+    provider_name: str = typer.Option("gcp", "--provider", help="Cloud provider")
 ):
     """Provision cloud resources and configure Lithops."""
     if not bucket:
         bucket = f"wable-{uuid.uuid4().hex[:8]}"
 
-    console.print(f"[bold]Initializing wable[/bold] (provider=[cyan]{provider}[/cyan])")
+    console.print(f"[bold]Initializing wable[/bold] (provider=[cyan]{provider_name}[/cyan])")
     console.print(f"  project : [cyan]{project}[/cyan]")
     console.print(f"  region  : [cyan]{region}[/cyan]")
     console.print(f"  bucket  : [cyan]{bucket}[/cyan]")
 
-    p = _load_provider(provider)
+    provider = _load_provider(provider_name)
 
     try:
-        state = p.init(project_id=project, region=region, bucket_name=bucket)
+        state = provider.init(project_id=project, region=region, bucket_name=bucket)
     except Exception as exc:
         raise typer.Exit(f"Terraform provisioning failed: {exc}")
 
     save_state(state)
-    lithops_cfg = p.lithops_config(state)
+    lithops_cfg = provider.lithops_config(state)
     write_lithops_config(lithops_cfg)
 
     console.print("\n[green]Done.[/green] Resources provisioned.")
@@ -96,7 +149,6 @@ def run(
     except FileNotFoundError as exc:
         raise typer.Exit(str(exc))
 
-    # Load Lithops config
     from wable.config import load_lithops_config
     lithops_cfg = load_lithops_config()
 
@@ -131,7 +183,7 @@ def run(
 
 @app.command()
 def build(
-    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+    provider_name: str = typer.Option("gcp", "--provider", help="Cloud provider")
 ):
     """Build and push the container runtime image to the registry."""
     try:
@@ -139,12 +191,12 @@ def build(
     except FileNotFoundError as exc:
         raise typer.Exit(str(exc))
 
-    p = _load_provider(provider)
+    provider = _load_provider(provider_name)
 
-    console.print(f"[bold]Building runtime image[/bold] (provider=[cyan]{provider}[/cyan])")
+    console.print(f"[bold]Building runtime image[/bold] (provider=[cyan]{provider_name}[/cyan])")
 
     try:
-        image_url = p.build_image(state)
+        image_url = provider.build_image(state)
     except NotImplementedError as exc:
         raise typer.Exit(str(exc))
     except Exception as exc:
@@ -154,14 +206,14 @@ def build(
     console.print("[bold]Pushing image...[/bold]")
 
     try:
-        p.push_image(state)
+        provider.push_image(state)
     except Exception as exc:
         raise typer.Exit(f"Docker push failed: {exc}")
 
     state["runtime_image"] = image_url
     save_state(state)
 
-    lithops_cfg = p.lithops_config(state)
+    lithops_cfg = provider.lithops_config(state)
     write_lithops_config(lithops_cfg)
 
     console.print("[green]Done.[/green] Runtime image pushed and Lithops config updated.")
@@ -170,7 +222,7 @@ def build(
 
 @app.command()
 def status(
-    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+    provider_name: str = typer.Option("gcp", "--provider", help="Cloud provider")
 ):
     """Check the status of the deployed runtime."""
     try:
@@ -178,13 +230,12 @@ def status(
     except FileNotFoundError as exc:
         raise typer.Exit(str(exc))
 
-    p = _load_provider(provider)
-    lithops_cfg = p.lithops_config(state)
+    provider = _load_provider(provider_name)
+    lithops_cfg = provider.lithops_config(state)
     
-    # Check runtime status
     from wable.core.runtime import check_runtime_exists
     
-    console.print(f"[bold]Runtime status[/bold] (provider=[cyan]{provider}[/cyan])")
+    console.print(f"[bold]Runtime status[/bold] (provider=[cyan]{provider_name}[/cyan])")
     
     if state.get("runtime_image"):
         console.print(f"  image   : [green]{state['runtime_image']}[/green]")
@@ -202,7 +253,7 @@ def status(
 
 @app.command()
 def deploy(
-    provider: str = typer.Option("gcp", "--provider", help="Cloud provider")
+    provider_name: str = typer.Option("gcp", "--provider", help="Cloud provider")
 ):
     """Deploy the Lithops runtime to the cloud."""
     try:
@@ -215,42 +266,23 @@ def deploy(
             "No runtime image found. Run 'wable build' first to build and push the runtime image."
         )
 
-    console.print(f"[bold]Deploying runtime[/bold] (provider=[cyan]{provider}[/cyan])")
+    console.print(f"[bold]Deploying runtime[/bold] (provider=[cyan]{provider_name}[/cyan])")
     
-    p = _load_provider(provider)
-    lithops_cfg = p.lithops_config(state)
-    
-    # Deploy the runtime using Lithops
-    from wable.core.runtime import deploy_runtime
+    provider = _load_provider(provider_name)
+    lithops_cfg = provider.lithops_config(state)
     
     # Update Lithops config
     write_lithops_config(lithops_cfg)
     
-    # Deploy the runtime
     try:
-        from wable.core.runtime import deploy_runtime, DeployStatus
-        status, service_name = deploy_runtime(lithops_cfg)
-        
-        if status == DeployStatus.DEPLOYED:
-            console.print("[green]Done.[/green] Runtime deployed successfully.")
-            if service_name:
-                console.print(f"  service : [cyan]{service_name}[/cyan]")
-        elif status == DeployStatus.FAILED:
-            raise typer.Exit("Runtime deployment failed.")
-        # ALREADY_EXISTS case already shows message from patched function
-        
-        # Save the service name to state for future runs
-        if service_name:
-            state["service_name"] = service_name
-            save_state(state)
-            
+        _deploy_runtime(lithops_cfg, state)
     except Exception as exc:
         raise typer.Exit(f"Runtime deployment failed: {exc}")
 
 
 @app.command()
 def clean(
-    provider: str = typer.Option("gcp", "--provider", help="Cloud provider"),
+    provider_name: str = typer.Option("gcp", "--provider", help="Cloud provider"),
     deployments: bool = typer.Option(False, "--deployments", help="Only clean up Lithops worker services, not all infrastructure."),
     chunks: bool = typer.Option(False, "--chunks", help="Clean up GCS chunks from the bucket.")
 ):
@@ -261,66 +293,22 @@ def clean(
         raise typer.Exit(str(exc))
 
     if deployments:
-        console.print(f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider}[/cyan])")
-        p = _load_provider(provider)
-        lithops_cfg = p.lithops_config(state)
+        console.print(f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider_name}[/cyan])")
+        provider = _load_provider(provider_name)
+        lithops_cfg = provider.lithops_config(state)
         
         try:
-            from wable.core.cloudrun_utils import cleanup_jobs_gcp
-            project_id = lithops_cfg['gcp']['project_name']
-            region = lithops_cfg['gcp']['region']
-            
-            deleted_count = cleanup_jobs_gcp(project_id, region, prefix="lithops-worker-")
-            
-            console.print(f"[green]Done.[/green] Removed {deleted_count} worker jobs.")
-            
-            # Clear cached metadata
-            import os
-            cache_dir = os.path.expanduser("~/.lithops/cache/lithops.runtimes")
-            if os.path.exists(cache_dir):
-                import shutil
-                shutil.rmtree(cache_dir)
-                console.print("[green]Cleared[/green] Lithops runtime metadata cache.")
+            _cleanup_worker_jobs(lithops_cfg)
         except Exception as exc:
             raise typer.Exit(f"Worker cleanup failed: {exc}")
-
-        # Also clean chunks if requested
-        if chunks:
-            console.print(f"[bold]Cleaning GCS chunks[/bold] (provider=[cyan]{provider}[/cyan])")
-            try:
-                from google.cloud import storage
-                client = storage.Client()
-                bucket_name = state["bucket_name"]
-                bucket = client.bucket(bucket_name)
-                
-                # Get all chunks in wable-chunks/ prefix
-                blobs = list(bucket.list_blobs(prefix="wable-chunks/"))
-                
-                if blobs:
-                    # Batch delete all chunks at once
-                    bucket.delete_blobs(blobs)
-                    console.print(f"[green]Done.[/green] Removed {len(blobs)} GCS chunks.")
-                else:
-                    console.print("[green]Done.[/green] No GCS chunks found.")
-            except Exception as exc:
-                raise typer.Exit(f"Chunk cleanup failed: {exc}")
         return
 
     if chunks:
-        console.print(f"[bold]Cleaning GCS chunks[/bold] (provider=[cyan]{provider}[/cyan])")
+        console.print(f"[bold]Cleaning GCS chunks[/bold] (provider=[cyan]{provider_name}[/cyan])")
         try:
-            from google.cloud import storage
-            client = storage.Client()
-            bucket_name = state["bucket_name"]
-            bucket = client.bucket(bucket_name)
-            
-            # Get all chunks in wable-chunks/ prefix
-            blobs = list(bucket.list_blobs(prefix="wable-chunks/"))
-            
-            if blobs:
-                # Batch delete all chunks at once
-                bucket.delete_blobs(blobs)
-                console.print(f"[green]Done.[/green] Removed {len(blobs)} GCS chunks.")
+            count = _cleanup_gcs_chunks(state["bucket_name"])
+            if count > 0:
+                console.print(f"[green]Done.[/green] Removed {count} GCS chunks.")
             else:
                 console.print("[green]Done.[/green] No GCS chunks found.")
         except Exception as exc:
@@ -328,12 +316,12 @@ def clean(
         return
 
     typer.confirm("This will destroy all provisioned resources. Continue?", abort=True)
-    console.print(f"[bold]Destroying resources[/bold] (provider=[cyan]{provider}[/cyan])")
+    console.print(f"[bold]Destroying resources[/bold] (provider=[cyan]{provider_name}[/cyan])")
 
-    p = _load_provider(provider)
+    provider = _load_provider(provider_name)
 
     try:
-        p.clean(state)
+        provider.clean(state)
     except Exception as exc:
         raise typer.Exit(f"Terraform destroy failed: {exc}")
 
@@ -347,87 +335,80 @@ def config(
     timeout: int = typer.Option(None, "--timeout", help="Runtime timeout per execution (seconds)"),
     workers: int = typer.Option(None, "--workers", help="Maximum concurrent workers"),
     log_level: str = typer.Option(None, "--log-level", help="Log level"),
-    reset: bool = typer.Option(False, "--reset", help="Reset to default configuration")
+    file: Path = typer.Option(None, "--file", "-f", exists=True, help="Load configuration from a Lithops YAML file"),
+    show: bool = typer.Option(False, "--show", help="Show current configuration")
 ):
     """Configure Lithops runtime settings."""
+    from wable.config import read_lithops_config, LITHOPS_CONFIG_FILE
     import yaml
-    from pathlib import Path
     
-    config_file = Path(__file__).parent.parent.parent / "config" / "lithops.yaml"
+    if file:
+        console.print(f"[bold]Loading configuration from:[/bold] {file}")
+        try:
+            with open(file, 'r') as f:
+                new_cfg = yaml.safe_load(f)
+            if not new_cfg:
+                console.print("[red]Invalid or empty configuration file.[/red]")
+                raise typer.Exit(1)
+            
+            LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            LITHOPS_CONFIG_FILE.write_text(yaml.dump(new_cfg, default_flow_style=False))
+            console.print(f"[green]Configuration loaded and saved to:[/green] {LITHOPS_CONFIG_FILE}")
+            return
+        except Exception as exc:
+            console.print(f"[red]Failed to load configuration:[/red] {exc}")
+            raise typer.Exit(1)
     
-    if reset:
-        # Reset to default values
-        default_config = {
-            'lithops': {
-                'backend': 'gcp_cloudrun',
-                'storage': 'gcp_storage',
-                'log_level': 'WARNING'
-            },
-            'gcp_cloudrun': {
-                'runtime_memory': 256,
-                'runtime_timeout': 540,
-                'max_workers': 800
-            },
-            'gcp_storage': {
-                'storage_bucket': '${BUCKET_NAME}'
-            },
-            'gcp': {
-                'project_name': '${PROJECT_ID}',
-                'region': '${REGION}',
-                'credentials_path': '${CREDENTIALS_PATH}'
-            }
-        }
-        
-        with open(config_file, 'w') as f:
-            yaml.dump(default_config, f, default_flow_style=False)
-        
-        console.print("[green]Configuration reset to defaults[/green]")
+    cfg = read_lithops_config()
+    
+    if not cfg:
+        console.print("[red]No Lithops config found.[/red] Run 'wable init' first.")
+        raise typer.Exit(1)
+    
+    if show:
+        console.print("[bold]Current Lithops configuration:[/bold]\n")
+        console.print(yaml.dump(cfg, default_flow_style=False))
         return
-    
-    # Load existing config
-    if config_file.exists():
-        with open(config_file, 'r') as f:
-            cfg = yaml.safe_load(f)
-    else:
-        console.print("[yellow]No existing config found. Creating default config.[/yellow]")
-        cfg = {
-            'lithops': {},
-            'gcp_cloudrun': {},
-            'gcp_storage': {},
-            'gcp': {}
-        }
     
     # Apply overrides
     changes = []
     
     if memory is not None:
+        if 'gcp_cloudrun' not in cfg:
+            cfg['gcp_cloudrun'] = {}
         cfg['gcp_cloudrun']['runtime_memory'] = memory
         changes.append(f"memory: {memory}MB")
     
     if timeout is not None:
+        if 'gcp_cloudrun' not in cfg:
+            cfg['gcp_cloudrun'] = {}
         cfg['gcp_cloudrun']['runtime_timeout'] = timeout
         changes.append(f"timeout: {timeout}s")
     
     if workers is not None:
+        if 'gcp_cloudrun' not in cfg:
+            cfg['gcp_cloudrun'] = {}
         cfg['gcp_cloudrun']['max_workers'] = workers
         changes.append(f"workers: {workers}")
     
     if log_level is not None:
+        if 'lithops' not in cfg:
+            cfg['lithops'] = {}
         cfg['lithops']['log_level'] = log_level
         changes.append(f"log_level: {log_level}")
     
     if not changes:
         console.print("[yellow]No changes specified. Use --help to see options.[/yellow]")
+        console.print("[dim]Tip: Use --show to view current configuration[/dim]")
         return
     
     # Save updated config
-    config_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(config_file, 'w') as f:
-        yaml.dump(cfg, f, default_flow_style=False)
+    LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LITHOPS_CONFIG_FILE.write_text(yaml.dump(cfg, default_flow_style=False))
     
     console.print(f"[green]Configuration updated:[/green]")
     for change in changes:
         console.print(f"  • {change}")
     
-    console.print(f"\n[cyan]Config saved to:[/cyan] {config_file}")
-    console.print("[dim]Run 'wable build' to apply changes to existing deployments.[/dim]")
+    console.print(f"\n[cyan]Config saved to:[/cyan] {LITHOPS_CONFIG_FILE}")
+    console.print("[dim]Note: Changes will apply to new deployments. Redeploy runtime if needed.[/dim]")

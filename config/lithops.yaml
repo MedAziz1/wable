@@ -5,7 +5,7 @@ gcp:
 gcp_cloudrun:
   max_workers: 800
   runtime_memory: 512
-  runtime_timeout: 540
+  runtime_timeout: 900
   runtime: ${RUNTIME_IMAGE}
 gcp_storage:
   storage_bucket: ${BUCKET_NAME}
