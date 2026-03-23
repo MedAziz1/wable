@@ -161,9 +161,19 @@ def run(
     cmd: str = typer.Option(..., "--cmd", "-c", help="Command template. Use {INPUT} as placeholder for chunk path."),
     input_file: Path = typer.Option(None, "--input", "-i", exists=True, help="Input file to split across workers"),
     lines_per_chunk: int = typer.Option(100, "--split", "-s", help="Number of lines per chunk"),
+    no_split: Path = typer.Option(None, "--no-split", exists=True, help="File to broadcast to all workers without splitting"),
+    workers: int = typer.Option(None, "--workers", "-w", help="Number of workers (required with --no-split)"),
     output_file: Path = typer.Option(None, "--output", "-o", help="Write aggregated output to file")
 ):
     """Execute a command across parallel cloud workers."""
+    if no_split and input_file:
+        console.print("[red]Cannot use --input and --no-split together.[/red]")
+        raise typer.Exit(1)
+
+    if no_split and not workers:
+        console.print("[red]--workers is required with --no-split.[/red]")
+        raise typer.Exit(1)
+
     try:
         state = load_state()
     except FileNotFoundError as exc:
@@ -177,7 +187,19 @@ def run(
 
     chunk_keys: list[str] | None = None
 
-    if input_file:
+    if no_split:
+        from wable.core.splitter import upload_file
+        console.print(f"[bold]Uploading[/bold] [cyan]{no_split}[/cyan] (no-split, {workers} workers)")
+        try:
+            run_id, key = upload_file(
+                input_file=no_split,
+                bucket_name=state["bucket_name"],
+                config=lithops_cfg,
+            )
+        except Exception as exc:
+            raise typer.Exit(f"Failed to upload file: {exc}")
+        chunk_keys = [key] * workers
+    elif input_file:
         console.print(f"[bold]Splitting[/bold] [cyan]{input_file}[/cyan] ({lines_per_chunk} lines/chunk)")
         try:
             run_id, chunk_keys = split_and_upload(
@@ -204,7 +226,8 @@ def run(
         )
     finally:
         if chunk_keys:
-            delete_chunks(state["bucket_name"], chunk_keys, config=lithops_cfg)
+            keys_to_delete = list(set(chunk_keys))
+            delete_chunks(state["bucket_name"], keys_to_delete, config=lithops_cfg)
 
     if output_file:
         console.print(f"\n[green]Output saved →[/green] [cyan]{output_file}[/cyan]")

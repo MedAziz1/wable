@@ -33,6 +33,18 @@ def split_and_upload(
     return run_id, keys
 
 
+def upload_file(
+    input_file: Path,
+    bucket_name: str,
+    config: dict,
+) -> tuple[str, str]:
+    run_id = uuid.uuid4().hex[:8]
+    key = f"{CHUNK_PREFIX}/{run_id}/{input_file.name}"
+    storage = Storage(config=config)
+    storage.put_object(bucket_name, key, body=input_file.read_bytes())
+    return run_id, key
+
+
 def delete_chunks(bucket_name: str, keys: list[str], config: dict) -> None:
     if not keys:
         return

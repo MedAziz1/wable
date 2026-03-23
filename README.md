@@ -2,9 +2,9 @@
 
 > Serverless downpour for pentesting at scale
 
-Wable distributes pentesting workloads across hundreds of ephemeral cloud functions in parallel. Feed it a wordlist, a list of targets, or any line-delimited input and it splits the work into chunks, fans them out across cloud workers, and aggregates the results.
+Wable distributes workloads across hundreds of ephemeral cloud functions in parallel. Feed it any command and an input file -- wable splits it into chunks, fans them out across cloud workers, and aggregates the results. It can also broadcast a file to all workers without splitting for tools that need the full input.
 
-Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@fyoorer](https://github.com/fyoorer) -- I basically took that project and built upon it using the same core idea with a user-friendly CLI, Terraform-managed infrastructure, and a provider abstraction layer for true multi-cloud support.
+Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@fyoorer](https://github.com/fyoorer) -- I basically took that project and built upon it using the same core idea with a user-friendly CLI, Terraform-managed infrastructure, and a provider abstraction layer for multi-cloud support.
 
 ---
 
@@ -60,6 +60,39 @@ uv pip install -e .
 
 ---
 
+## Configuration
+
+### Performance Tuning
+
+**Default settings:** 512 MB memory, 800 workers, 900s timeout
+
+```bash
+wable config --memory 1024 --workers 100 --timeout 1800  # Max memory/timeout, min workers
+wable config --reset                                     # Restore defaults (512/800/900)
+```
+
+### Custom Dockerfile
+
+You can provide your own Dockerfile for the runtime container:
+
+```bash
+wable config --dockerfile ./MyDockerfile
+wable config --reset-dockerfile  # Revert to default
+wable config --show              # See which Dockerfile is active
+```
+
+The custom Dockerfile will be validated for required Lithops components (lithops, gunicorn, lithops_cloudrun.zip).
+
+### Custom Lithops Config
+
+You can also provide your own `~/.lithops/config` file. Wable will merge its settings with your existing configuration, allowing you to:
+
+- Set custom storage backends (S3, Azure, etc.)
+- Override Lithops behavior
+- Use multiple compute backends
+
+---
+
 ## Quickstart
 
 ### 1. First-time setup
@@ -72,7 +105,7 @@ wable status
 ```
 
 - `wable init` creates a storage bucket, service account, and container registry via Terraform
-- `wable build` builds the runtime container with pentesting tools and pushes it to the registry
+- `wable build` builds the runtime container containing the required tools and pushes it to the registry
 - `wable deploy` deploys the runtime to the cloud
 - `wable status` checks if the runtime is deployed and active
 
@@ -80,7 +113,25 @@ Options:
 - `--region` -- GCP region (default: `us-central1`)
 - `--bucket` -- bucket name (default: auto-generated `wable-<random>`)
 
-### 2. Run commands
+### 2. Ongoing workflow
+
+**After changing the Dockerfile:**
+```bash
+wable build
+wable clean --deployments
+wable deploy
+```
+
+**Tune performance:**
+```bash
+wable config --memory 512 --workers 200 --timeout 1800
+wable clean --deployments
+wable deploy
+```
+
+---
+
+## Running Commands
 
 **Directory brute-force:**
 ```bash
@@ -99,38 +150,20 @@ wable run -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
 
 `{INPUT}` is replaced with the path to a temp file containing that worker's chunk. Use `-s` to control how many lines each worker gets (default: 100).
 
-### 3. Ongoing workflow
-
-**After changing the Dockerfile:**
+**Broadcast mode (no splitting):**
 ```bash
-wable build
-wable clean --deployments
-wable deploy
+wable run -c "hashcat -m 0 {INPUT} -a 0" --no-split rockyou.txt -w 50
 ```
 
-**Tune performance:**
-```bash
-wable config --memory 512 --workers 200
-wable clean --deployments
-wable deploy
-```
+`--no-split` uploads the file once and gives every worker the full file. Requires `-w` to set the number of workers.
 
-### 4. Cleanup
+---
+
+## Cleanup
 
 ```bash
 wable clean --deployments  # Remove Lithops deployments only
 wable clean                # Destroy all cloud resources
-```
-
----
-
-## Configuration
-
-```bash
-wable config --memory 256 --workers 800    # Light scanning
-wable config --memory 512 --workers 200    # Heavy scanning
-wable config --memory 1024 --workers 100   # Memory-intensive tools
-wable config --reset                       # Restore defaults
 ```
 
 ---
@@ -142,8 +175,8 @@ wable init   --project PROJECT [--region REGION] [--bucket BUCKET] [--provider P
 wable build  [--provider PROVIDER]
 wable deploy [--provider PROVIDER]
 wable status [--provider PROVIDER]
-wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [-o OUTPUT]
-wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--reset]
+wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [--no-split FILE] [-w WORKERS] [-o OUTPUT]
+wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--dockerfile PATH] [--reset-dockerfile] [--reset] [--show]
 wable clean  [--provider PROVIDER] [--deployments] [--chunks]
 ```
 
