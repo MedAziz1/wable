@@ -222,10 +222,15 @@ def build(
 
     provider = _load_provider(provider_name)
 
+    from wable.config import get_dockerfile_dir, CUSTOM_DOCKERFILE
+    docker_dir = get_dockerfile_dir()
+
     console.print(f"[bold]Building runtime image[/bold] (provider=[cyan]{provider_name}[/cyan])")
+    if CUSTOM_DOCKERFILE.exists():
+        console.print(f"  dockerfile : [cyan]{CUSTOM_DOCKERFILE}[/cyan]")
 
     try:
-        image_url = provider.build_image(state)
+        image_url = provider.build_image(state, docker_dir=docker_dir)
     except NotImplementedError as exc:
         raise typer.Exit(str(exc))
     except Exception as exc:
@@ -365,6 +370,8 @@ def config(
     workers: int = typer.Option(None, "--workers", help="Maximum concurrent workers"),
     log_level: str = typer.Option(None, "--log-level", help="Log level"),
     file: Path = typer.Option(None, "--file", "-f", exists=True, help="Load configuration from a Lithops YAML file"),
+    dockerfile: Path = typer.Option(None, "--dockerfile", exists=True, help="Set a custom Dockerfile for runtime builds"),
+    reset_dockerfile: bool = typer.Option(False, "--reset-dockerfile", help="Revert to the default bundled Dockerfile"),
     show: bool = typer.Option(False, "--show", help="Show current configuration")
 ):
     """Configure Lithops runtime settings."""
@@ -382,8 +389,28 @@ def config(
         raise typer.Exit(1)
     
     if show:
+        from wable.config import CUSTOM_DOCKERFILE
         console.print("[bold]Current Lithops configuration:[/bold]\n")
         console.print(yaml.dump(cfg, default_flow_style=False))
+        if CUSTOM_DOCKERFILE.exists():
+            console.print(f"[bold]Custom Dockerfile:[/bold] {CUSTOM_DOCKERFILE}")
+        else:
+            console.print("[bold]Dockerfile:[/bold] default (bundled)")
+        return
+    
+    if reset_dockerfile:
+        from wable.config import reset_dockerfile as _reset_dockerfile
+        _reset_dockerfile()
+        console.print("[green]Dockerfile reset to default.[/green]")
+        return
+    
+    if dockerfile:
+        from wable.config import set_custom_dockerfile
+        warnings = set_custom_dockerfile(dockerfile)
+        console.print(f"[green]Custom Dockerfile set:[/green] {dockerfile}")
+        for w in warnings:
+            console.print(f"  [yellow]Warning:[/yellow] {w}")
+        console.print("[dim]Run 'wable build' to rebuild with the new Dockerfile.[/dim]")
         return
     
     changes = []

@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from pathlib import Path
 
 
 class Provider(ABC):
@@ -20,7 +21,7 @@ class Provider(ABC):
         """Apply Lithops backend patches for this provider. No-op by default."""
         pass
 
-    def build_image(self, state: dict) -> str:
+    def build_image(self, state: dict, docker_dir: "Path | None" = None) -> str:
         """Build the container runtime image. Returns the image URL.
         Override in providers that support container runtimes.
         """

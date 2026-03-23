@@ -155,12 +155,12 @@ class GCPProvider(Provider):
         from wable.core.patches import patch_image_name_format
         patch_image_name_format()
 
-    def build_image(self, state: dict) -> str:
+    def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from python_on_whales import docker
         
-        docker_dir = _get_package_dir("docker")
+        if docker_dir is None:
+            docker_dir = _get_package_dir("docker")
         image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
-        # load=True is required when using platforms/buildx to load the image into the local docker daemon
         docker.build(str(docker_dir), tags=[image_url], platforms=["linux/amd64"], load=True)
         return image_url
 

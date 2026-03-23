@@ -2,9 +2,47 @@
 
 > Serverless downpour for pentesting at scale
 
-Wable distributes pentesting workloads across ephemeral cloud functions in parallel. Feed it a wordlist, a list of targets, or any line-delimited input and it fans out the work across N cloud workers simultaneously — inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone), redesigned for multi-cloud support.
+Wable distributes pentesting workloads across hundreds of ephemeral cloud functions in parallel. Feed it a wordlist, a list of targets, or any line-delimited input and it splits the work into chunks, fans them out across cloud workers, and aggregates the results.
 
-**Provider support:** GCP Cloud Run with GCP SDK integration — AWS/Azure extensible via the provider abstraction layer.
+Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@fyoorer](https://github.com/fyoorer) -- I basically took that project and built upon it using the same core idea with a user-friendly CLI, Terraform-managed infrastructure, and a provider abstraction layer for true multi-cloud support.
+
+---
+
+## Features
+
+- **Massively parallel execution** -- split any input file and run commands across hundreds of cloud workers simultaneously
+- **Pre-installed pentesting tools** -- ffuf, nuclei, httpx, feroxbuster baked into the runtime container
+- **Chunk-based splitting** -- control granularity with `--split` (lines per chunk); Lithops handles concurrency
+- **Provider-agnostic core** -- storage, runner, and runtime logic are decoupled from any specific cloud provider
+- **GCP Cloud Run** -- first-class support with Terraform-managed infrastructure
+- **Extensible** -- add new cloud providers by implementing the `Provider` interface
+
+---
+
+## How It Works
+
+1. **`wable init`** provisions cloud infrastructure (storage bucket, service account, container registry) via Terraform
+2. **`wable build`** builds a Docker container with pentesting tools and pushes it to the cloud registry
+3. **`wable deploy`** deploys the container as a serverless runtime (e.g. GCP Cloud Run)
+4. **`wable run`** splits your input file into chunks, uploads them to cloud storage, and fans out execution:
+   - Each chunk is sent to a separate cloud worker
+   - Workers download their chunk, run the command, and return output
+   - Results are aggregated and printed or saved to a file
+   - Chunks are cleaned up automatically after execution
+
+All orchestration is handled by [Lithops](https://github.com/lithops-cloud/lithops), which manages worker invocation, concurrency limits, and progress tracking.
+
+---
+
+## GCP Free Tier
+
+GCP Cloud Run offers a generous [free tier](https://cloud.google.com/run/pricing) that includes:
+
+- **2 million requests/month**
+- **360,000 GB-seconds of memory**
+- **180,000 vCPU-seconds of compute**
+
+This makes it viable to run lightweight scans at no cost. Heavier workloads will incur charges -- monitor your usage in the [GCP Console](https://console.cloud.google.com/billing).
 
 ---
 
@@ -27,114 +65,72 @@ uv pip install -e .
 ### 1. First-time setup
 
 ```bash
-# Install Wable
-uv pip install -e .
-
-# Provision cloud infrastructure (one-time)
 wable init --project my-gcp-project-id
-
-# Build and push the runtime container
 wable build
-
-# Deploy the runtime to the cloud
 wable deploy
-
-# Check runtime status
 wable status
-
-# Run commands across workers
-wable run --cmd "curl -s {INPUT}" --input targets.txt --workers 100
 ```
 
-**What happens:**
-- `wable init` creates GCS bucket, service account, and Artifact Registry via Terraform
-- `wable build` builds container with pentesting tools and pushes to cloud registry
-- `wable deploy` deploys the runtime container to Cloud Run (ready to receive work)
+- `wable init` creates a storage bucket, service account, and container registry via Terraform
+- `wable build` builds the runtime container with pentesting tools and pushes it to the registry
+- `wable deploy` deploys the runtime to the cloud
 - `wable status` checks if the runtime is deployed and active
-- All steps generate/update `~/.lithops/config` for Lithops
 
 Options:
-- `--region` — GCP region (default: `us-central1`)
-- `--bucket` — GCS bucket name (default: auto-generated `wable-<random>`)
+- `--region` -- GCP region (default: `us-central1`)
+- `--bucket` -- bucket name (default: auto-generated `wable-<random>`)
 
 ### 2. Run commands
 
-**Distribute a wordlist across workers:**
+**Directory brute-force:**
 ```bash
-wable run --cmd "ffuf -u https://{INPUT}/FUZZ -w /usr/share/wordlists/common.txt" --input targets.txt --workers 20
+wable run -c "ffuf -u https://example.com/FUZZ -w {INPUT}" -i wordlist.txt -s 500
 ```
 
 **Vulnerability scanning:**
 ```bash
-wable run --cmd "nuclei -u {INPUT} -silent" --input urls.txt --workers 10
+wable run -c "nuclei -u {INPUT} -silent" -i urls.txt -o findings.txt
 ```
 
 **HTTP probing:**
 ```bash
-wable run --cmd "httpx -l {INPUT} -silent" --input urls.txt --workers 50 --output alive.txt
+wable run -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
 ```
 
-**Directory brute-force with feroxbuster:**
-```bash
-wable run --cmd "feroxbuster -u https://{INPUT} -w /usr/share/wordlists/common.txt -q" \
-  --input hosts.txt -w 20
-```
-
-`{INPUT}` in the command template is replaced with the path to a temp file containing that worker's chunk of the input.
+`{INPUT}` is replaced with the path to a temp file containing that worker's chunk. Use `-s` to control how many lines each worker gets (default: 100).
 
 ### 3. Ongoing workflow
 
-**After changing Dockerfile:**
+**After changing the Dockerfile:**
 ```bash
-wable build                    # Rebuild container with new tools
-wable clean --deployments      # Remove old deployment
-wable deploy                   # Deploy new runtime
+wable build
+wable clean --deployments
+wable deploy
 ```
 
-**After changing performance settings:**
+**Tune performance:**
 ```bash
-wable config --memory 512 --workers 200  # Tune performance
-wable build                              # Apply config changes
-wable clean --deployments                # Remove old deployment  
-wable deploy                             # Deploy new runtime
-```
-
-**Run more commands:**
-```bash
-wable run --cmd "nuclei -u {INPUT}" -i targets.txt
+wable config --memory 512 --workers 200
+wable clean --deployments
+wable deploy
 ```
 
 ### 4. Cleanup
 
 ```bash
-wable clean --deployments  # Only remove Lithops deployments (keep infrastructure)
+wable clean --deployments  # Remove Lithops deployments only
 wable clean                # Destroy all cloud resources
 ```
-
-> **Important:** After rebuilding the container image (`wable build`), you must clean the old deployment with `wable clean --deployments` before redeploying. This ensures the new image is used instead of the cached deployment.
 
 ---
 
 ## Configuration
 
-### Performance Tuning
-
-Adjust Cloud Run worker settings for different scanning scenarios:
-
 ```bash
-# Light scanning (more workers, less memory)
-wable config --memory 256 --workers 800
-
-# Heavy scanning (fewer workers, more memory) 
-wable config --memory 512 --workers 200
-
-# Memory-intensive tools
-wable config --memory 1024 --workers 100
-```
-
-### Reset Configuration
-```bash
-wable config --reset  # Restore default settings
+wable config --memory 256 --workers 800    # Light scanning
+wable config --memory 512 --workers 200    # Heavy scanning
+wable config --memory 1024 --workers 100   # Memory-intensive tools
+wable config --reset                       # Restore defaults
 ```
 
 ---
@@ -144,22 +140,39 @@ wable config --reset  # Restore default settings
 ```
 wable init   --project PROJECT [--region REGION] [--bucket BUCKET] [--provider PROVIDER]
 wable build  [--provider PROVIDER]
-wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [-w WORKERS] [-o OUTPUT]
+wable deploy [--provider PROVIDER]
+wable status [--provider PROVIDER]
+wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [-o OUTPUT]
 wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--reset]
-wable clean  [--provider PROVIDER] [--deployments]
+wable clean  [--provider PROVIDER] [--deployments] [--chunks]
 ```
 
 ---
 
 ## Adding a Provider
 
-Implement `src/wable/providers/base.py`:
+Implement the `Provider` interface in `src/wable/providers/base.py`:
 
 ```python
 class MyProvider(Provider):
     def init(self, project_id, region, bucket_name) -> dict: ...
     def clean(self, state) -> None: ...
     def lithops_config(self, state) -> dict: ...
+    def apply_patches(self) -> None: ...
+    def build_image(self, state) -> str: ...
+    def push_image(self, state) -> None: ...
 ```
 
 Register it in `cli.py`'s `PROVIDERS` dict.
+
+---
+
+## Credits
+
+- Credits to [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@fyoorer](https://github.com/fyoorer)
+- [Lithops](https://github.com/lithops-cloud/lithops) -- the multi-cloud serverless computing framework that powers wable's execution engine
+
+
+## Disclaimer
+
+This tool is provided for **authorized security testing and educational purposes only**. You are solely responsible for ensuring you have explicit permission to test any target. Unauthorized use of this tool against systems you do not own or have written authorization to test is illegal and unethical. The authors assume no liability for misuse or damage caused by this tool.
