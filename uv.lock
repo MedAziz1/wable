@@ -97,6 +97,33 @@ wheels = [
 ]
 
 [[package]]
+name = "boto3"
+version = "1.42.74"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "botocore" },
+    { name = "jmespath" },
+    { name = "s3transfer" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ad/16/a264b4da2af99f4a12609b93fea941cce5ec41da14b33ed3fef77a910f0c/boto3-1.42.74-py3-none-any.whl", hash = "sha256:4bf89c044d618fe4435af854ab820f09dd43569c0df15d7beb0398f50b9aa970", size = 140557, upload-time = "2026-03-23T19:34:07.084Z" },
+]
+
+[[package]]
+name = "botocore"
+version = "1.42.74"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "jmespath" },
+    { name = "python-dateutil" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9d/c7/cab8a14f0b69944bd0dd1fd58559163455b347eeda00bf836e93ce2684e4/botocore-1.42.74.tar.gz", hash = "sha256:9cf5cdffc6c90ed87b0fe184676806182588be0d0df9b363e9fe3e2923ac8e80", size = 15014379, upload-time = "2026-03-23T19:33:57.692Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d3/65/75852e04de5423c9b0c5b88241d0bdea33e6c6f454c88b71377d230216f2/botocore-1.42.74-py3-none-any.whl", hash = "sha256:3a76a8af08b5de82e51a0ae132394e226e15dbf21c8146ac3f7c1f881517a7a7", size = 14688218, upload-time = "2026-03-23T19:33:52.677Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.2.25"
 source = { registry = "https://pypi.org/simple" }
@@ -743,6 +770,15 @@ wheels = [
 ]
 
 [[package]]
+name = "jmespath"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/59/322338183ecda247fb5d1763a6cbe46eff7222eaeebafd9fa65d4bf5cb11/jmespath-1.1.0.tar.gz", hash = "sha256:472c87d80f36026ae83c6ddd0f1d05d4e510134ed462851fd5f754c8c3cbb88d", size = 27377, upload-time = "2026-01-22T16:35:26.279Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/14/2f/967ba146e6d58cf6a652da73885f52fc68001525b4197effc174321d70b4/jmespath-1.1.0-py3-none-any.whl", hash = "sha256:a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64", size = 20419, upload-time = "2026-01-22T16:35:24.919Z" },
+]
+
+[[package]]
 name = "lithops"
 version = "3.6.4"
 source = { registry = "https://pypi.org/simple" }
@@ -766,6 +802,9 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+aws = [
+    { name = "boto3" },
+]
 gcp = [
     { name = "google-api-python-client" },
     { name = "google-auth" },
@@ -1140,6 +1179,18 @@ wheels = [
 ]
 
 [[package]]
+name = "python-dateutil"
+version = "2.9.0.post0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/66/c0/0c8b6ad9f17a802ee498c46e004a0eb49bc148f2fd230864601a86dcf6db/python-dateutil-2.9.0.post0.tar.gz", hash = "sha256:37dd54208da7e1cd875388217d5e00ebd4179249f90fb72437e91a35459a0ad3", size = 342432, upload-time = "2024-03-01T18:36:20.211Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/python_dateutil-2.9.0.post0-py2.py3-none-any.whl", hash = "sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427", size = 229892, upload-time = "2024-03-01T18:36:18.57Z" },
+]
+
+[[package]]
 name = "python-on-whales"
 version = "0.81.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1242,6 +1293,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b3/c6/f3b320c27991c46f43ee9d856302c70dc2d0fb2dba4842ff739d5f46b393/rich-14.3.3.tar.gz", hash = "sha256:b8daa0b9e4eef54dd8cf7c86c03713f53241884e814f4e2f5fb342fe520f639b", size = 230582, upload-time = "2026-02-19T17:23:12.474Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/14/25/b208c5683343959b670dc001595f2f3737e051da617f66c31f7c4fa93abc/rich-14.3.3-py3-none-any.whl", hash = "sha256:793431c1f8619afa7d3b52b2cdec859562b950ea0d4b6b505397612db8d5362d", size = 310458, upload-time = "2026-02-19T17:23:13.732Z" },
+]
+
+[[package]]
+name = "s3transfer"
+version = "0.16.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "botocore" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/05/04/74127fc843314818edfa81b5540e26dd537353b123a4edc563109d8f17dd/s3transfer-0.16.0.tar.gz", hash = "sha256:8e990f13268025792229cd52fa10cb7163744bf56e719e0b9cb925ab79abf920", size = 153827, upload-time = "2025-12-01T02:30:59.114Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/51/727abb13f44c1fcf6d145979e1535a35794db0f6e450a0cb46aa24732fe2/s3transfer-0.16.0-py3-none-any.whl", hash = "sha256:18e25d66fed509e3868dc1572b3f427ff947dd2c56f844a5bf09481ad3f3b2fe", size = 86830, upload-time = "2025-12-01T02:30:57.729Z" },
 ]
 
 [[package]]
@@ -1351,29 +1414,42 @@ name = "wable"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "google-cloud-artifact-registry" },
-    { name = "google-cloud-iam" },
-    { name = "google-cloud-run" },
-    { name = "google-cloud-storage" },
-    { name = "lithops", extra = ["gcp"] },
+    { name = "lithops" },
     { name = "python-on-whales" },
     { name = "pyyaml" },
     { name = "rich" },
     { name = "typer" },
 ]
 
+[package.optional-dependencies]
+aws = [
+    { name = "boto3" },
+    { name = "lithops", extra = ["aws"] },
+]
+gcp = [
+    { name = "google-cloud-artifact-registry" },
+    { name = "google-cloud-iam" },
+    { name = "google-cloud-run" },
+    { name = "google-cloud-storage" },
+    { name = "lithops", extra = ["gcp"] },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "google-cloud-artifact-registry", specifier = ">=0.10" },
-    { name = "google-cloud-iam", specifier = ">=2.12" },
-    { name = "google-cloud-run", specifier = ">=0.10" },
-    { name = "google-cloud-storage", specifier = ">=2.10" },
-    { name = "lithops", extras = ["gcp"], specifier = ">=2.7" },
+    { name = "boto3", marker = "extra == 'aws'", specifier = ">=1.28" },
+    { name = "google-cloud-artifact-registry", marker = "extra == 'gcp'", specifier = ">=0.10" },
+    { name = "google-cloud-iam", marker = "extra == 'gcp'", specifier = ">=2.12" },
+    { name = "google-cloud-run", marker = "extra == 'gcp'", specifier = ">=0.10" },
+    { name = "google-cloud-storage", marker = "extra == 'gcp'", specifier = ">=2.10" },
+    { name = "lithops", specifier = "==3.6.4" },
+    { name = "lithops", extras = ["aws"], marker = "extra == 'aws'", specifier = "==3.6.4" },
+    { name = "lithops", extras = ["gcp"], marker = "extra == 'gcp'", specifier = "==3.6.4" },
     { name = "python-on-whales", specifier = ">=0.70.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=13.0" },
     { name = "typer", specifier = ">=0.9" },
 ]
+provides-extras = ["gcp", "aws"]
 
 [[package]]
 name = "zipp"

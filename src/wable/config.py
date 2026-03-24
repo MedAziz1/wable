@@ -81,19 +81,27 @@ def reset_dockerfile() -> None:
         CUSTOM_DOCKERFILE.unlink()
 
 
-def get_dockerfile_dir() -> Path:
+def get_dockerfile_dir(provider: str = "gcp") -> Path:
     """Return the directory to use as Docker build context.
 
     If a custom Dockerfile exists in ~/.wable/, creates a temp dir with
-    that Dockerfile plus the required lithops_cloudrun.zip. Otherwise
-    returns the bundled docker/ directory.
+    that Dockerfile plus the required lithops zip file for the provider.
+    Otherwise returns the bundled docker/ directory.
     """
     if not CUSTOM_DOCKERFILE.exists():
         return _BUNDLED_DOCKER_DIR
 
     build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
     shutil.copy2(CUSTOM_DOCKERFILE, build_dir / "Dockerfile")
-    zip_src = _BUNDLED_DOCKER_DIR / "lithops_cloudrun.zip"
+    
+    # Copy the appropriate lithops zip file based on provider
+    if provider == "aws":
+        zip_src = _BUNDLED_DOCKER_DIR / "lithops_lambda.zip"
+        zip_dst = build_dir / "lithops_lambda.zip"
+    else:
+        zip_src = _BUNDLED_DOCKER_DIR / "lithops_cloudrun.zip"
+        zip_dst = build_dir / "lithops_cloudrun.zip"
+    
     if zip_src.exists():
-        shutil.copy2(zip_src, build_dir / "lithops_cloudrun.zip")
+        shutil.copy2(zip_src, zip_dst)
     return build_dir

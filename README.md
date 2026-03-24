@@ -13,8 +13,10 @@ Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@f
 - **Massively parallel execution** -- split any input file and run commands across hundreds of cloud workers simultaneously
 - **Pre-installed pentesting tools** -- ffuf, nuclei, httpx, feroxbuster baked into the runtime container
 - **Chunk-based splitting** -- control granularity with `--split` (lines per chunk); Lithops handles concurrency
+- **Broadcast mode** -- send the same file to all workers without splitting via `--no-split`
 - **Provider-agnostic core** -- storage, runner, and runtime logic are decoupled from any specific cloud provider
 - **GCP Cloud Run** -- first-class support with Terraform-managed infrastructure
+- **AWS Lambda** -- first-class support with Terraform-managed infrastructure
 - **Extensible** -- add new cloud providers by implementing the `Provider` interface
 
 ---
@@ -23,7 +25,7 @@ Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@f
 
 1. **`wable init`** provisions cloud infrastructure (storage bucket, service account, container registry) via Terraform
 2. **`wable build`** builds a Docker container with pentesting tools and pushes it to the cloud registry
-3. **`wable deploy`** deploys the container as a serverless runtime (e.g. GCP Cloud Run)
+3. **`wable deploy`** deploys the container as a serverless runtime (GCP Cloud Run or AWS Lambda)
 4. **`wable run`** splits your input file into chunks, uploads them to cloud storage, and fans out execution:
    - Each chunk is sent to a separate cloud worker
    - Workers download their chunk, run the command, and return output
@@ -34,7 +36,9 @@ All orchestration is handled by [Lithops](https://github.com/lithops-cloud/litho
 
 ---
 
-## GCP Free Tier
+## Free Tiers
+
+### GCP Cloud Run
 
 GCP Cloud Run offers a generous [free tier](https://cloud.google.com/run/pricing) that includes:
 
@@ -42,21 +46,36 @@ GCP Cloud Run offers a generous [free tier](https://cloud.google.com/run/pricing
 - **360,000 GB-seconds of memory**
 - **180,000 vCPU-seconds of compute**
 
-This makes it viable to run lightweight scans at no cost. Heavier workloads will incur charges -- monitor your usage in the [GCP Console](https://console.cloud.google.com/billing).
+Monitor usage in the [GCP Console](https://console.cloud.google.com/billing).
+
+### AWS Lambda
+
+AWS Lambda offers a [free tier](https://aws.amazon.com/lambda/pricing/) that includes:
+
+- **1 million requests/month**
+- **400,000 GB-seconds of compute**
+
+Monitor usage in the [AWS Console](https://console.aws.amazon.com/billing).
 
 ---
 
 ## Install
 
 ```bash
-uv pip install -e .
+uv pip install -e ".[gcp]"   # For GCP Cloud Run
+uv pip install -e ".[aws]"   # For AWS Lambda
 ```
 
 **Requirements:**
 - Python 3.10-3.13
 - [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.3
 - [Docker](https://docs.docker.com/get-docker/) (for `wable build`)
+
+**GCP-specific:**
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install) + `gcloud auth application-default login`
+
+**AWS-specific:**
+- [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) + `aws configure`
 
 ---
 
@@ -95,7 +114,7 @@ You can also provide your own `~/.lithops/config` file. Wable will merge its set
 
 ## Quickstart
 
-### 1. First-time setup
+### GCP
 
 ```bash
 wable init --project my-gcp-project-id
@@ -104,14 +123,29 @@ wable deploy
 wable status
 ```
 
-- `wable init` creates a storage bucket, service account, and container registry via Terraform
-- `wable build` builds the runtime container containing the required tools and pushes it to the registry
-- `wable deploy` deploys the runtime to the cloud
-- `wable status` checks if the runtime is deployed and active
-
 Options:
 - `--region` -- GCP region (default: `us-central1`)
 - `--bucket` -- bucket name (default: auto-generated `wable-<random>`)
+
+### AWS
+
+```bash
+wable init --provider aws --project my-aws-account
+wable build --provider aws
+wable deploy --provider aws
+wable status --provider aws
+```
+
+Options:
+- `--region` -- AWS region (default: `us-east-1`)
+- `--bucket` -- S3 bucket name (default: auto-generated `wable-<random>`)
+
+### What each command does
+
+- `wable init` creates a storage bucket, IAM roles, and container registry via Terraform
+- `wable build` builds the runtime container containing the required tools and pushes it to the registry
+- `wable deploy` deploys the runtime to the cloud
+- `wable status` checks if the runtime is deployed and active
 
 ### 2. Ongoing workflow
 

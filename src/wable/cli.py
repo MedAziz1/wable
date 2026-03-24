@@ -21,6 +21,7 @@ console = Console()
 
 PROVIDERS = {
     "gcp": "wable.providers.gcp.GCPProvider",
+    "aws": "wable.providers.aws.AWSProvider",
 }
 
 GCS_CHUNK_PREFIX = "wable-chunks/"
@@ -124,9 +125,9 @@ def main(
 
 @app.command()
 def init(
-    project: str = typer.Option(..., "--project", "-p", help="GCP project ID"),
-    region: str = typer.Option("us-central1", "--region", "-r", help="GCP region"),
-    bucket: str = typer.Option("", "--bucket", "-b", help="GCS bucket name (default: wable-<random>)"),
+    project: str = typer.Option(..., "--project", "-p", help="GCP project ID or AWS account ID"),
+    region: str = typer.Option(None, "--region", "-r", help="Cloud region (uses provider default if not specified)"),
+    bucket: str = typer.Option("", "--bucket", "-b", help="Bucket name (auto-generated if not specified)"),
     provider_name: str = typer.Option("gcp", "--provider", help="Cloud provider")
 ):
     """Provision cloud resources and configure Lithops."""
@@ -151,7 +152,8 @@ def init(
 
     console.print("\n[green]Done.[/green] Resources provisioned.")
     console.print(f"  bucket  : [cyan]{state['bucket_name']}[/cyan]")
-    console.print(f"  registry: [cyan]{state['repository_url']}[/cyan]")
+    if state.get('repository_url'):
+        console.print(f"  registry: [cyan]{state['repository_url']}[/cyan]")
     console.print(f"  lithops : [cyan]{Path.home() / '.lithops' / 'config'}[/cyan]")
     console.print("\nNext: run [bold]wable build[/bold] to build and push the container runtime.")
 
@@ -246,7 +248,7 @@ def build(
     provider = _load_provider(provider_name)
 
     from wable.config import get_dockerfile_dir, CUSTOM_DOCKERFILE
-    docker_dir = get_dockerfile_dir()
+    docker_dir = get_dockerfile_dir(provider_name)
 
     console.print(f"[bold]Building runtime image[/bold] (provider=[cyan]{provider_name}[/cyan])")
     if CUSTOM_DOCKERFILE.exists():
@@ -339,7 +341,7 @@ def deploy(
 
 @app.command()
 def clean(
-    provider_name: str = typer.Option("gcp", "--provider", help="Cloud provider"),
+    provider_name: str = typer.Option(None, "--provider", help="Cloud provider (auto-detected from state)"),
     deployments: bool = typer.Option(False, "--deployments", help="Only clean up Lithops worker services, not all infrastructure."),
     chunks: bool = typer.Option(False, "--chunks", help="Clean up GCS chunks from the bucket.")
 ):
@@ -348,6 +350,9 @@ def clean(
         state = load_state()
     except FileNotFoundError as exc:
         raise typer.Exit(str(exc))
+
+    if not provider_name:
+        provider_name = state.get("provider", "gcp")
 
     if deployments:
         console.print(f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider_name}[/cyan])")

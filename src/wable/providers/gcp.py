@@ -24,8 +24,9 @@ class GCPProvider(Provider):
     def init(self, project_id: str, region: str, bucket_name: str) -> dict:
         tf_vars = {
             "project_id": project_id,
-            "region": region,
         }
+        if region:
+            tf_vars["region"] = region
         if bucket_name:
             tf_vars["bucket_name"] = bucket_name
 
@@ -33,7 +34,7 @@ class GCPProvider(Provider):
         for k, v in tf_vars.items():
             var_args += ["-var", f"{k}={v}"]
 
-        terraform_dir = _get_package_dir("terraform")
+        terraform_dir = _get_package_dir("terraform/gcp")
         _tf(["init", "-input=false"], cwd=terraform_dir)
         _tf(["apply", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
@@ -118,7 +119,7 @@ class GCPProvider(Provider):
             "-var", f"region={state['region']}",
             "-var", f"bucket_name={state['bucket_name']}",
         ]
-        terraform_dir = _get_package_dir("terraform")
+        terraform_dir = _get_package_dir("terraform/gcp")
         _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
     def lithops_config(self, state: dict) -> dict:
@@ -161,7 +162,13 @@ class GCPProvider(Provider):
         if docker_dir is None:
             docker_dir = _get_package_dir("docker")
         image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
-        docker.build(str(docker_dir), tags=[image_url], platforms=["linux/amd64"], load=True)
+        docker.build(
+            str(docker_dir),
+            file=str(docker_dir / "Dockerfile.gcp") if docker_dir == _get_package_dir("docker") else None,
+            tags=[image_url],
+            platforms=["linux/amd64"],
+            load=True,
+        )
         return image_url
 
     def push_image(self, state: dict) -> None:

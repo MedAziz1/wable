@@ -4,20 +4,20 @@ from .deploy_status import DeployStatus
 
 
 def check_runtime_exists(config: dict) -> bool:
-    """Check if the Lithops runtime is deployed via Cloud Run SDK."""
+    """Check if the Lithops runtime is deployed."""
     try:
+        from lithops import FunctionExecutor
+        fexec = FunctionExecutor(config=config)
         backend_name = config['lithops']['backend']
         backend_config = config.get(backend_name, {})
         runtime_name = backend_config.get('runtime')
         if not runtime_name:
             return False
-        gcp_config = config.get('gcp', {})
-        project_name = gcp_config.get('project_name')
-        region = gcp_config.get('region')
-        if not project_name or not region:
-            return False
-        from .cloudrun_utils import check_service_exists_by_image
-        return check_service_exists_by_image(project_name, region, runtime_name)
+        
+        # Try to get runtime metadata - if it exists, runtime is deployed
+        runtime_key = fexec.compute_handler.get_runtime_key(runtime_name)
+        runtime_meta = fexec.internal_storage.get_runtime_meta(runtime_key)
+        return runtime_meta is not None
     except Exception:
         return False
 
@@ -56,7 +56,10 @@ def deploy_runtime(config: dict) -> tuple:
             fexec.internal_storage.put_runtime_meta(runtime_key, runtime_meta)
 
         return DeployStatus.DEPLOYED, service_name
-    except Exception:
+    except Exception as e:
+        import traceback
+        print(f"Deployment error: {e}")
+        traceback.print_exc()
         return DeployStatus.FAILED, None
 
 
