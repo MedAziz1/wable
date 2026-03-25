@@ -38,6 +38,9 @@ RUN FEROXBUSTER_VERSION=$(curl -s https://api.github.com/repos/epi052/feroxbuste
     chmod +x /usr/local/bin/feroxbuster && \
     rm /tmp/feroxbuster.zip
 
+
+    
+
 RUN uv pip install --system \
     google-cloud-storage \
     lithops[gcp] \

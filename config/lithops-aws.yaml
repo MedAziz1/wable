@@ -10,7 +10,7 @@ aws:
   region: ${REGION}
 aws_lambda:
   execution_role: ${EXECUTION_ROLE_ARN}
-  max_workers: 800
+  max_workers: 1000
   runtime_memory: 512
   runtime_timeout: 900
   runtime: wable:latest

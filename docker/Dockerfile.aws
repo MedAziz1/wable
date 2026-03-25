@@ -45,6 +45,11 @@ RUN pip install --upgrade --no-cache-dir \
     lithops[aws] \
     pyyaml
 
+# Set up proper environment for Lambda (only /tmp is writable)
+ENV HOME=/tmp
+ENV XDG_CONFIG_HOME=/tmp/.config
+RUN mkdir -p /tmp/.config/ffuf/scraper
+
 ARG FUNCTION_DIR="/function"
 RUN mkdir -p ${FUNCTION_DIR}
 WORKDIR ${FUNCTION_DIR}

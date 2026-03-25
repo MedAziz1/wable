@@ -127,7 +127,7 @@ class GCPProvider(Provider):
         import yaml
         
         config_dir = _get_package_dir("config")
-        config_file = config_dir / "lithops.yaml"
+        config_file = config_dir / "lithops-gcp.yaml"
         
         if not config_file.exists():
             raise FileNotFoundError(
