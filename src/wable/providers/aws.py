@@ -7,13 +7,9 @@ from pathlib import Path
 from string import Template
 
 from .base import Provider
+from ..core.utils import get_package_dir
 
 RUNTIME_NAME = "wable:latest"
-PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
-
-
-def _get_package_dir(subdir: str) -> Path:
-    return PROJECT_ROOT / subdir
 
 
 class AWSProvider(Provider):
@@ -28,7 +24,7 @@ class AWSProvider(Provider):
         for k, v in tf_vars.items():
             var_args += ["-var", f"{k}={v}"]
 
-        terraform_dir = _get_package_dir("terraform/aws")
+        terraform_dir = get_package_dir("terraform/aws")
         _tf(["init", "-input=false"], cwd=terraform_dir)
         _tf(["apply", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
@@ -82,13 +78,13 @@ class AWSProvider(Provider):
             "-var", f"region={state['region']}",
             "-var", f"bucket_name={state['bucket_name']}",
         ]
-        terraform_dir = _get_package_dir("terraform/aws")
+        terraform_dir = get_package_dir("terraform/aws")
         _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
     def lithops_config(self, state: dict) -> dict:
         import yaml
 
-        config_dir = _get_package_dir("config")
+        config_dir = get_package_dir("config")
         config_file = config_dir / "lithops-aws.yaml"
 
         if not config_file.exists():
@@ -118,12 +114,9 @@ class AWSProvider(Provider):
         lithops_cfg = self.lithops_config(state)
 
         if docker_dir is None:
-            docker_dir = _get_package_dir("docker")
+            docker_dir = get_package_dir("docker")
 
-        if docker_dir == _get_package_dir("docker"):
-            dockerfile = docker_dir / "Dockerfile.aws"
-        else:
-            dockerfile = docker_dir / "Dockerfile"
+        dockerfile = docker_dir / ("Dockerfile.aws" if docker_dir == get_package_dir("docker") else "Dockerfile")
 
         build_dir = tempfile.mkdtemp(prefix="wable-build-")
         original_cwd = os.getcwd()

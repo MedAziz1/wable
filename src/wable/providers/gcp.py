@@ -8,16 +8,11 @@ from google.cloud import iam_admin_v1
 from google.api_core import exceptions
 
 from .base import Provider
+from ..core.utils import get_package_dir
 
 IMAGE_NAME = "wable-runtime"
 IMAGE_TAG = "latest"
 OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
-PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
-
-
-def _get_package_dir(subdir: str) -> Path:
-    """Get path to package data directory."""
-    return PROJECT_ROOT / subdir
 
 
 class GCPProvider(Provider):
@@ -34,7 +29,7 @@ class GCPProvider(Provider):
         for k, v in tf_vars.items():
             var_args += ["-var", f"{k}={v}"]
 
-        terraform_dir = _get_package_dir("terraform/gcp")
+        terraform_dir = get_package_dir("terraform/gcp")
         _tf(["init", "-input=false"], cwd=terraform_dir)
         _tf(["apply", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
@@ -43,15 +38,14 @@ class GCPProvider(Provider):
         
         # Generate JSON key for the service account using SDK
         from ..config import WABLE_DIR
-        key_path = WABLE_DIR / "credentials.json"
+        key_path = WABLE_DIR / "gcp_credentials.json"
         
         try:
             client = iam_admin_v1.IAMCredentialsClient()
-            service_account_email = f"wable-runner@{project_id}.iam.gserviceaccount.com"
             
             # Create service account key
             response = client.generate_service_account_key(
-                name=f"projects/{project_id}/serviceAccounts/{service_account_email}"
+                name=f"projects/{project_id}/serviceAccounts/{sa_email}"
             )
             
             # Save key to file
@@ -119,14 +113,14 @@ class GCPProvider(Provider):
             "-var", f"region={state['region']}",
             "-var", f"bucket_name={state['bucket_name']}",
         ]
-        terraform_dir = _get_package_dir("terraform/gcp")
+        terraform_dir = get_package_dir("terraform/gcp")
         _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
 
     def lithops_config(self, state: dict) -> dict:
         """Generate Lithops configuration from template."""
         import yaml
         
-        config_dir = _get_package_dir("config")
+        config_dir = get_package_dir("config")
         config_file = config_dir / "lithops-gcp.yaml"
         
         if not config_file.exists():
@@ -160,11 +154,12 @@ class GCPProvider(Provider):
         from python_on_whales import docker
         
         if docker_dir is None:
-            docker_dir = _get_package_dir("docker")
+            docker_dir = get_package_dir("docker")
         image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
+        dockerfile = docker_dir / ("Dockerfile.gcp" if docker_dir == get_package_dir("docker") else "Dockerfile")
         docker.build(
             str(docker_dir),
-            file=str(docker_dir / "Dockerfile.gcp") if docker_dir == _get_package_dir("docker") else None,
+            file=str(dockerfile),
             tags=[image_url],
             platforms=["linux/amd64"],
             load=True,
