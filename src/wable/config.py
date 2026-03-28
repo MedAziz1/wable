@@ -11,6 +11,7 @@ WABLE_DIR = Path.home() / ".wable"
 STATE_FILE = WABLE_DIR / "state.json"
 LITHOPS_CONFIG_FILE = Path.home() / ".lithops" / "config"
 CUSTOM_DOCKERFILE = WABLE_DIR / "Dockerfile"
+CUSTOM_TOOLS_SCRIPT = WABLE_DIR / "tools.sh"
 _BUNDLED_DOCKER_DIR = get_package_dir("docker")
 
 _ZIP_NAMES = {
@@ -115,19 +116,39 @@ def reset_dockerfile() -> None:
     CUSTOM_DOCKERFILE.unlink(missing_ok=True)
 
 
+def set_custom_tools_script(src: Path) -> None:
+    """Copy a user tools script to ~/.wable/tools.sh."""
+    WABLE_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, CUSTOM_TOOLS_SCRIPT)
+
+
+def reset_tools_script() -> None:
+    """Remove the custom tools script so the bundled default is used."""
+    CUSTOM_TOOLS_SCRIPT.unlink(missing_ok=True)
+
+
 def get_dockerfile_dir(provider: str = "gcp") -> Path:
     """Return the directory to use as Docker build context.
 
-    If a custom Dockerfile exists in ~/.wable/, creates a temp dir with
-    that Dockerfile plus the required lithops zip file for the provider.
-    Otherwise returns the bundled docker/ directory.
+    Priority:
+    1. Custom Dockerfile (power user) — uses their Dockerfile as-is.
+    2. Custom tools script — bundled Dockerfile + user's tools.sh.
+    3. Default — bundled docker/ directory with default tools.sh.
     """
-    if not CUSTOM_DOCKERFILE.exists():
-        return _BUNDLED_DOCKER_DIR
+    if CUSTOM_DOCKERFILE.exists():
+        build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
+        shutil.copy2(CUSTOM_DOCKERFILE, build_dir / "Dockerfile")
+        zip_name = _ZIP_NAMES.get(provider, "lithops_cloudrun.zip")
+        shutil.copy2(_BUNDLED_DOCKER_DIR / zip_name, build_dir / zip_name)
+        return build_dir
 
-    build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
-    shutil.copy2(CUSTOM_DOCKERFILE, build_dir / "Dockerfile")
+    if CUSTOM_TOOLS_SCRIPT.exists():
+        build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
+        provider_dockerfile = f"Dockerfile.{provider}"
+        shutil.copy2(_BUNDLED_DOCKER_DIR / provider_dockerfile, build_dir / "Dockerfile")
+        zip_name = _ZIP_NAMES.get(provider, "lithops_cloudrun.zip")
+        shutil.copy2(_BUNDLED_DOCKER_DIR / zip_name, build_dir / zip_name)
+        shutil.copy2(CUSTOM_TOOLS_SCRIPT, build_dir / "tools.sh")
+        return build_dir
 
-    zip_name = _ZIP_NAMES.get(provider, "lithops_cloudrun.zip")
-    shutil.copy2(_BUNDLED_DOCKER_DIR / zip_name, build_dir / zip_name)
-    return build_dir
+    return _BUNDLED_DOCKER_DIR

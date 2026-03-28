@@ -137,11 +137,13 @@ def config(
     lithops_file: Path = typer.Option(None, "--lithops-file", "-f", exists=True, help="Load configuration from a Lithops YAML file"),
     dockerfile: Path = typer.Option(None, "--dockerfile", exists=True, help="Set a custom Dockerfile for runtime builds"),
     reset_dockerfile: bool = typer.Option(False, "--reset-dockerfile", help="Revert to the default bundled Dockerfile"),
+    tools_script: Path = typer.Option(None, "--tools-script", exists=True, help="Set a custom tools install script (.sh) for runtime builds"),
+    reset_tools_script: bool = typer.Option(False, "--reset-tools-script", help="Revert to the default bundled tools"),
     show: bool = typer.Option(False, "--show", help="Show current configuration"),
     provider: Annotated[ProviderType, typer.Option("--provider", help="Cloud provider")] = ...,
 ):
     """Configure Lithops runtime settings."""
-    from wable.config import CUSTOM_DOCKERFILE, read_lithops_config
+    from wable.config import CUSTOM_DOCKERFILE, CUSTOM_TOOLS_SCRIPT, read_lithops_config
 
     provider_name = provider.value
     backend_key = _BACKEND_CONFIG_KEYS[provider_name]
@@ -157,19 +159,35 @@ def config(
         raise typer.Exit(1)
 
     if show:
-        from wable.config import CUSTOM_DOCKERFILE
         console.print("[bold]Current Lithops configuration:[/bold]\n")
         console.print(yaml.dump(cfg, default_flow_style=False))
         if CUSTOM_DOCKERFILE.exists():
             console.print(f"[bold]Custom Dockerfile:[/bold] {CUSTOM_DOCKERFILE}")
         else:
             console.print("[bold]Dockerfile:[/bold] default (bundled)")
+        if CUSTOM_TOOLS_SCRIPT.exists():
+            console.print(f"[bold]Custom tools script:[/bold] {CUSTOM_TOOLS_SCRIPT}")
+        else:
+            console.print("[bold]Tools:[/bold] default (bundled)")
         return
 
     if reset_dockerfile:
         from wable.config import reset_dockerfile as _reset_dockerfile
         _reset_dockerfile()
         console.print("[green]Dockerfile reset to default.[/green]")
+        return
+
+    if reset_tools_script:
+        from wable.config import reset_tools_script as _reset_tools_script
+        _reset_tools_script()
+        console.print("[green]Tools script reset to default.[/green]")
+        return
+
+    if tools_script:
+        from wable.config import set_custom_tools_script
+        set_custom_tools_script(tools_script)
+        console.print(f"[green]Custom tools script set:[/green] {tools_script}")
+        console.print("[dim]Run 'wable build' to rebuild with the new tools.[/dim]")
         return
 
     if dockerfile:
@@ -261,12 +279,16 @@ def build(
     state = _load_state_required(provider_name)
     provider, _ = _get_provider_config(state, provider_name)
 
-    from wable.config import get_dockerfile_dir, CUSTOM_DOCKERFILE
+    from wable.config import get_dockerfile_dir, CUSTOM_DOCKERFILE, CUSTOM_TOOLS_SCRIPT
     docker_dir = get_dockerfile_dir(provider_name)
 
     console.print(f"[bold]Building runtime image[/bold] (provider=[cyan]{provider_name}[/cyan])")
     if CUSTOM_DOCKERFILE.exists():
         console.print(f"  dockerfile : [cyan]{CUSTOM_DOCKERFILE}[/cyan]")
+    elif CUSTOM_TOOLS_SCRIPT.exists():
+        console.print(f"  tools      : [cyan]{CUSTOM_TOOLS_SCRIPT}[/cyan]")
+    else:
+        console.print("  tools      : default (bundled)")
 
     try:
         image_url = provider.build_image(state, docker_dir=docker_dir)
