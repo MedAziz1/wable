@@ -5,29 +5,56 @@ from pathlib import Path
 
 import yaml
 
+from .core.utils import get_package_dir
+
 WABLE_DIR = Path.home() / ".wable"
 STATE_FILE = WABLE_DIR / "state.json"
 LITHOPS_CONFIG_FILE = Path.home() / ".lithops" / "config"
 CUSTOM_DOCKERFILE = WABLE_DIR / "Dockerfile"
-_BUNDLED_DOCKER_DIR = Path(__file__).parent.parent.parent / "docker"
+_BUNDLED_DOCKER_DIR = get_package_dir("docker")
+
+_ZIP_NAMES = {
+    "aws": "lithops_lambda.zip",
+    "gcp": "lithops_cloudrun.zip",
+}
 
 
-def save_state(state: dict) -> None:
-    WABLE_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(state, indent=2))
-
-
-def load_state() -> dict:
+def _load_all_state() -> dict:
+    """Load all state (all providers). Returns empty dict if no state file exists."""
     if not STATE_FILE.exists():
-        raise FileNotFoundError(
-            "No wable state found. Run `wable init` first."
-        )
+        return {}
     return json.loads(STATE_FILE.read_text())
 
 
-def delete_state() -> None:
-    if STATE_FILE.exists():
-        STATE_FILE.unlink()
+def _save_all_state(all_state: dict) -> None:
+    """Save all state (all providers)."""
+    WABLE_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(all_state, indent=2))
+
+
+def save_state(state: dict, provider: str) -> None:
+    """Save state for a specific provider, preserving other providers' state."""
+    all_state = _load_all_state()
+    all_state[provider] = state
+    _save_all_state(all_state)
+
+
+def load_state(provider: str) -> dict:
+    """Load state for a specific provider."""
+    all_state = _load_all_state()
+    if provider not in all_state:
+        raise FileNotFoundError(
+            f"No wable state found for provider '{provider}'. Run 'wable init --provider {provider}' first."
+        )
+    return all_state[provider]
+
+
+def delete_state(provider: str) -> None:
+    """Delete state for a specific provider."""
+    all_state = _load_all_state()
+    if provider in all_state:
+        del all_state[provider]
+        _save_all_state(all_state)
 
 
 def write_lithops_config(config: dict) -> None:
@@ -55,19 +82,27 @@ def load_lithops_config() -> dict:
     return config
 
 
-_REQUIRED_MARKERS = [
-    ("lithops", "pip install"),
-    ("gunicorn", "pip install"),
-    ("lithops_cloudrun.zip", "COPY"),
-    ("gunicorn", "CMD"),
-]
+_REQUIRED_MARKERS = {
+    "gcp": [
+        ("lithops[gcp]", "pip install"),
+        ("gunicorn", "pip install"),
+        ("lithops_cloudrun.zip", "COPY"),
+        ("gunicorn", "CMD"),
+    ],
+    "aws": [
+        ("lithops[aws]", "pip install"),
+        ("awslambdaric", "pip install"),
+        ("lithops_lambda.zip", "COPY"),
+        ("awslambdaric", "ENTRYPOINT"),
+    ],
+}
 
 
-def set_custom_dockerfile(src: Path) -> list[str]:
+def set_custom_dockerfile(src: Path, provider: str = "gcp") -> list[str]:
     """Copy a user Dockerfile to ~/.wable/Dockerfile. Returns a list of warnings."""
     warnings: list[str] = []
     content = src.read_text()
-    for keyword, context in _REQUIRED_MARKERS:
+    for keyword, context in _REQUIRED_MARKERS[provider]:
         if keyword not in content:
             warnings.append(f"Missing '{keyword}' ({context}) — the Lithops runtime may not work correctly")
     WABLE_DIR.mkdir(parents=True, exist_ok=True)
@@ -77,8 +112,7 @@ def set_custom_dockerfile(src: Path) -> list[str]:
 
 def reset_dockerfile() -> None:
     """Remove the custom Dockerfile so the bundled default is used."""
-    if CUSTOM_DOCKERFILE.exists():
-        CUSTOM_DOCKERFILE.unlink()
+    CUSTOM_DOCKERFILE.unlink(missing_ok=True)
 
 
 def get_dockerfile_dir(provider: str = "gcp") -> Path:
@@ -93,15 +127,7 @@ def get_dockerfile_dir(provider: str = "gcp") -> Path:
 
     build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
     shutil.copy2(CUSTOM_DOCKERFILE, build_dir / "Dockerfile")
-    
-    # Copy the appropriate lithops zip file based on provider
-    if provider == "aws":
-        zip_src = _BUNDLED_DOCKER_DIR / "lithops_lambda.zip"
-        zip_dst = build_dir / "lithops_lambda.zip"
-    else:
-        zip_src = _BUNDLED_DOCKER_DIR / "lithops_cloudrun.zip"
-        zip_dst = build_dir / "lithops_cloudrun.zip"
-    
-    if zip_src.exists():
-        shutil.copy2(zip_src, zip_dst)
+
+    zip_name = _ZIP_NAMES.get(provider, "lithops_cloudrun.zip")
+    shutil.copy2(_BUNDLED_DOCKER_DIR / zip_name, build_dir / zip_name)
     return build_dir

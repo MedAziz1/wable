@@ -3,7 +3,6 @@ import subprocess
 from pathlib import Path
 from string import Template
 from google.cloud import run_v2
-from google.cloud import artifactregistry_v1
 from google.cloud import iam_admin_v1
 from google.api_core import exceptions
 
@@ -91,21 +90,14 @@ class GCPProvider(Provider):
         except Exception:
             pass
 
-        if state.get("runtime_image"):
-            try:
-                client = artifactregistry_v1.ArtifactRegistryClient()
-                _, project, repo, image = state["runtime_image"].split('/')
-                region = state["runtime_image"].split('-docker.pkg.dev')[0]
-                image = image.split(':')[0]
-                
-                image_path = f"projects/{project}/locations/{region}/repositories/{repo}/packages/{image}"
-                client.delete_package(name=image_path)
-                
-            except Exception:
-                # Fallback to gcloud CLI if SDK fails
-                _run(["gcloud", "artifacts", "docker", "images", "delete",
-                      state["runtime_image"], "--quiet",
-                      "--project", state["project_id"]])
+        # Clean up GCS bucket data
+        self._clean_bucket_data(state)
+        
+        # Clean up container images
+        if "runtime_image" in state:
+            _run(["gcloud", "artifacts", "docker", "images", "delete",
+                  state["runtime_image"], "--quiet",
+                  "--project", state["project_id"]])
 
         # Clean up Terraform resources
         var_args = [
@@ -115,6 +107,54 @@ class GCPProvider(Provider):
         ]
         terraform_dir = get_package_dir("terraform/gcp")
         _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
+
+    def clean_data(self, state: dict) -> None:
+        """Clean all data from GCS bucket."""
+        self._clean_bucket_data(state)
+
+    def cleanup_jobs(self, lithops_config: dict) -> int:
+        """Clean up Lithops Cloud Run services and clear runtime metadata cache."""
+        from google.cloud import run_v2
+
+        project_id = lithops_config['gcp_cloudrun']['project_name']
+        region = lithops_config['gcp_cloudrun']['region']
+
+        client = run_v2.ServicesClient()
+        parent = f"projects/{project_id}/locations/{region}"
+
+        deleted_count = 0
+        for service in client.list_services(request={"parent": parent}):
+            service_name = service.name.split("/")[-1]
+            if "lithops-worker-" in service_name:
+                try:
+                    client.delete_service(name=service.name)
+                    deleted_count += 1
+                except Exception:
+                    pass
+
+        # Clear cached metadata
+        import os
+        import shutil
+        cache_dir = os.path.expanduser("~/.lithops/cache/lithops.runtimes")
+        if os.path.exists(cache_dir):
+            shutil.rmtree(cache_dir)
+
+        return deleted_count
+
+    def _clean_bucket_data(self, state: dict) -> None:
+        """Clean all data from GCS bucket."""
+        from google.cloud import storage
+        
+        try:
+            client = storage.Client(project=state['project_id'])
+            bucket = client.bucket(state['bucket_name'])
+            
+            # Delete all blobs
+            blobs = bucket.list_blobs()
+            for blob in blobs:
+                blob.delete()
+        except Exception:
+            pass
 
     def lithops_config(self, state: dict) -> dict:
         """Generate Lithops configuration from template."""

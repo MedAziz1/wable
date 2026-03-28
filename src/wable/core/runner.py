@@ -1,10 +1,10 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-import lithops
+from lithops import FunctionExecutor
 
 
-@dataclass
+@dataclass(slots=True)
 class WorkerArgs:
     cmd_template: str
     bucket_name: str | None
@@ -43,7 +43,7 @@ def run_command(
     output_file: Path | None,
     config: dict | None = None,
 ) -> None:
-    fexec = lithops.FunctionExecutor(config=config)
+    fexec = FunctionExecutor(config=config)
 
     iterdata = [
         {"args": WorkerArgs(cmd_template=cmd, bucket_name=bucket_name, chunk_key=k)}
@@ -53,10 +53,6 @@ def run_command(
     try:
         fexec.map(_worker, iterdata)
         results = fexec.get_result()
-
-        if not isinstance(results, list):
-            results = [results]
-
         out_lines = [r for r in results if r]
 
         for line in out_lines:

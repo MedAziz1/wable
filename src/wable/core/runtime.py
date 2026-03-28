@@ -1,20 +1,29 @@
 """Runtime management functionality for Wable."""
 
-from .deploy_status import DeployStatus
+import logging
+
+from .utils import DeployStatus
+
+logger = logging.getLogger(__name__)
+
+
+def _get_runtime_config(config: dict) -> tuple[str, str, dict]:
+    """Extract backend and runtime configuration. Returns (backend_name, runtime_name, backend_config)."""
+    backend_name = config['lithops']['backend']
+    backend_config = config.get(backend_name, {})
+    runtime_name = backend_config.get('runtime')
+    return backend_name, runtime_name, backend_config
 
 
 def check_runtime_exists(config: dict) -> bool:
     """Check if the Lithops runtime is deployed."""
     try:
-        from lithops import FunctionExecutor
-        fexec = FunctionExecutor(config=config)
-        backend_name = config['lithops']['backend']
-        backend_config = config.get(backend_name, {})
-        runtime_name = backend_config.get('runtime')
+        _, runtime_name, _ = _get_runtime_config(config)
         if not runtime_name:
             return False
-        
-        # Try to get runtime metadata - if it exists, runtime is deployed
+
+        from lithops import FunctionExecutor
+        fexec = FunctionExecutor(config=config)
         runtime_key = fexec.compute_handler.get_runtime_key(runtime_name)
         runtime_meta = fexec.internal_storage.get_runtime_meta(runtime_key)
         return runtime_meta is not None
@@ -24,10 +33,8 @@ def check_runtime_exists(config: dict) -> bool:
 
 def deploy_runtime(config: dict) -> tuple:
     """Deploy the Lithops runtime. Returns (DeployStatus, service_name)."""
-    backend_name = config['lithops']['backend']
-    backend_config = config.get(backend_name, {})
+    backend_name, runtime_name, backend_config = _get_runtime_config(config)
 
-    runtime_name = backend_config.get('runtime')
     if not runtime_name:
         raise ValueError(f"Runtime not found in config for backend {backend_name}")
 
@@ -56,10 +63,8 @@ def deploy_runtime(config: dict) -> tuple:
             fexec.internal_storage.put_runtime_meta(runtime_key, runtime_meta)
 
         return DeployStatus.DEPLOYED, service_name
-    except Exception as e:
-        import traceback
-        print(f"Deployment error: {e}")
-        traceback.print_exc()
+    except Exception:
+        logger.exception("Failed to deploy runtime")
         return DeployStatus.FAILED, None
 
 

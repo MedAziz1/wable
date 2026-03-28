@@ -49,28 +49,27 @@ class AWSProvider(Provider):
         }
 
     def clean(self, state: dict) -> None:
-        lithops_cfg = self.lithops_config(state)
-        try:
-            from lithops import FunctionExecutor
-            fexec = FunctionExecutor(config=lithops_cfg)
-            fexec.compute_handler.clean()
-        except Exception:
-            pass
-
-        # Delete ECR repository created by Lithops
+        """Clean up AWS resources."""
+        import boto3
+        
+        # Clean up S3 bucket data
+        self._clean_bucket_data(state)
+        
+        # Clean up ECR repository
         if 'ecr_repository_name' in state:
+            ecr = boto3.client('ecr', region_name=state['region'])
             try:
-                import boto3
-                ecr = boto3.client(
-                    'ecr',
-                    region_name=state['region'],
-                    aws_access_key_id=state['access_key_id'],
-                    aws_secret_access_key=state['secret_access_key']
-                )
-                try:
-                    ecr.delete_repository(repositoryName=state['ecr_repository_name'], force=True)
-                except ecr.exceptions.RepositoryNotFoundException:
-                    pass
+                # Delete all images in repository
+                images = ecr.list_images(repositoryName=state['ecr_repository_name'])
+                if images['imageIds']:
+                    ecr.batch_delete_image(
+                        repositoryName=state['ecr_repository_name'],
+                        imageIds=images['imageIds']
+                    )
+                # Delete repository
+                ecr.delete_repository(repositoryName=state['ecr_repository_name'], force=True)
+            except ecr.exceptions.RepositoryNotFoundException:
+                pass
             except Exception:
                 pass
 
@@ -80,6 +79,59 @@ class AWSProvider(Provider):
         ]
         terraform_dir = get_package_dir("terraform/aws")
         _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
+
+    def clean_data(self, state: dict) -> None:
+        """Clean all data from S3 bucket."""
+        self._clean_bucket_data(state)
+
+    def cleanup_jobs(self, lithops_config: dict) -> int:
+        """Clean up Lithops Lambda functions and clear runtime metadata cache."""
+        from lithops import FunctionExecutor
+
+        deleted_count = 0
+        try:
+            fexec = FunctionExecutor(config=lithops_config)
+            # List and delete Lambda functions created by Lithops
+            import boto3
+            lambda_client = boto3.client('lambda', region_name=lithops_config['aws_lambda']['region'])
+            
+            prefix = "lithops-worker-"
+            response = lambda_client.list_functions()
+            for function in response.get('Functions', []):
+                if function['FunctionName'].startswith(prefix):
+                    try:
+                        lambda_client.delete_function(FunctionName=function['FunctionName'])
+                        deleted_count += 1
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+        # Clear cached metadata
+        import os
+        import shutil
+        cache_dir = os.path.expanduser("~/.lithops/cache/lithops.runtimes")
+        if os.path.exists(cache_dir):
+            shutil.rmtree(cache_dir)
+
+        return deleted_count
+
+    def _clean_bucket_data(self, state: dict) -> None:
+        """Clean all data from S3 bucket."""
+        import boto3
+        
+        s3 = boto3.client('s3', region_name=state['region'])
+        try:
+            # Delete all objects
+            objects = s3.list_objects_v2(Bucket=state['bucket_name'])
+            if 'Contents' in objects:
+                delete_keys = [{'Key': obj['Key']} for obj in objects['Contents']]
+                s3.delete_objects(
+                    Bucket=state['bucket_name'],
+                    Delete={'Objects': delete_keys}
+                )
+        except Exception:
+            pass
 
     def lithops_config(self, state: dict) -> dict:
         import yaml
@@ -110,7 +162,7 @@ class AWSProvider(Provider):
 
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from lithops import FunctionExecutor
-
+        
         lithops_cfg = self.lithops_config(state)
 
         if docker_dir is None:
@@ -125,6 +177,16 @@ class AWSProvider(Provider):
             os.chdir(build_dir)
 
             fexec = FunctionExecutor(config=lithops_cfg)
+            
+            # Check what attributes are available
+            if hasattr(fexec.compute_handler, 'backend_handler'):
+                backend = fexec.compute_handler.backend_handler
+            else:
+                # Try alternative attribute names
+                backend = getattr(fexec.compute_handler, 'backend', None)
+                if backend is None:
+                    backend = getattr(fexec.compute_handler, 'compute_backend', None)
+            
             fexec.compute_handler.build_runtime(
                 runtime_name=RUNTIME_NAME,
                 file=str(os.path.join(build_dir, dockerfile.name)),
@@ -132,8 +194,11 @@ class AWSProvider(Provider):
             )
             
             # Get the actual ECR repository name that Lithops created
-            backend = fexec.compute_handler.backend_handler
-            state['ecr_repository_name'] = backend.package + "/wable"
+            if backend and hasattr(backend, 'package'):
+                state['ecr_repository_name'] = backend.package + "/wable"
+            else:
+                # Fallback: use runtime name directly
+                state['ecr_repository_name'] = RUNTIME_NAME
         finally:
             os.chdir(original_cwd)
             shutil.rmtree(build_dir, ignore_errors=True)
