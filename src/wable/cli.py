@@ -18,7 +18,7 @@ from wable.config import (
     write_lithops_config,
 )
 from wable.core.runner import run_command
-from wable.core.splitter import delete_chunks, split_and_upload
+from wable.core.splitter import delete_chunks, split_and_upload, split_file, read_file_bytes
 from wable.core.utils import DeployStatus
 
 warnings.filterwarnings("ignore", category=SyntaxWarning, module="lithops")
@@ -351,6 +351,8 @@ def run(
     provider: Annotated[ProviderType, typer.Option("--provider", help="Cloud provider")] = ...,
 ):
     """Execute a command across parallel cloud workers."""
+    INLINE_THRESHOLD = 4 * 1024 * 1024
+
     provider_name = provider.value
     if no_split and input_file:
         console.print("[red]Cannot use --input and --no-split together.[/red]")
@@ -363,32 +365,50 @@ def run(
     state = _load_state_required(provider_name)
     provider, lithops_cfg = _get_provider_config(state, provider_name, apply_patches=True)
 
+    chunks: list[bytes] | None = None
     chunk_keys: list[str] | None = None
+    used_bucket = False
 
     if no_split:
-        from wable.core.splitter import upload_file
-        console.print(f"[bold]Uploading[/bold] [cyan]{no_split}[/cyan] (no-split, {workers} workers)")
-        try:
-            run_id, key = upload_file(
-                input_file=no_split,
-                bucket_name=state["bucket_name"],
-                config=lithops_cfg,
-            )
-        except Exception as exc:
-            raise typer.Exit(f"Failed to upload file: {exc}")
-        chunk_keys = [key] * workers
+        data = read_file_bytes(no_split)
+        if len(data) * workers < INLINE_THRESHOLD:
+            console.print(f"[bold]Broadcasting[/bold] [cyan]{no_split}[/cyan] (inline, {workers} workers)")
+            chunks = [data] * workers
+        else:
+            from wable.core.splitter import upload_file
+            console.print(f"[bold]Uploading[/bold] [cyan]{no_split}[/cyan] (bucket, {workers} workers)")
+            try:
+                run_id, key = upload_file(
+                    input_file=no_split,
+                    bucket_name=state["bucket_name"],
+                    config=lithops_cfg,
+                )
+            except Exception as exc:
+                raise typer.Exit(f"Failed to upload file: {exc}")
+            chunk_keys = [key] * workers
+            used_bucket = True
     elif input_file:
         console.print(f"[bold]Splitting[/bold] [cyan]{input_file}[/cyan] ({lines_per_chunk} lines/chunk)")
         try:
-            run_id, chunk_keys = split_and_upload(
-                input_file=input_file,
-                lines_per_chunk=lines_per_chunk,
-                bucket_name=state["bucket_name"],
-                config=lithops_cfg,
-            )
+            local_chunks = split_file(input_file, lines_per_chunk)
         except Exception as exc:
-            raise typer.Exit(f"Failed to upload chunks: {exc}")
-        console.print(f"  chunks  : [cyan]{len(chunk_keys)}[/cyan]")
+            raise typer.Exit(f"Failed to split file: {exc}")
+        total_size = sum(len(c) for c in local_chunks)
+        if total_size < INLINE_THRESHOLD:
+            console.print(f"  chunks  : [cyan]{len(local_chunks)}[/cyan] (inline)")
+            chunks = local_chunks
+        else:
+            console.print(f"  chunks  : [cyan]{len(local_chunks)}[/cyan] (bucket fallback, {total_size // 1024}KB)")
+            try:
+                run_id, chunk_keys = split_and_upload(
+                    input_file=input_file,
+                    lines_per_chunk=lines_per_chunk,
+                    bucket_name=state["bucket_name"],
+                    config=lithops_cfg,
+                )
+            except Exception as exc:
+                raise typer.Exit(f"Failed to upload chunks: {exc}")
+            used_bucket = True
     else:
         console.print("[bold]Running[/bold] single command on 1 worker")
 
@@ -397,28 +417,35 @@ def run(
     try:
         run_command(
             cmd=cmd,
-            bucket_name=state["bucket_name"],
-            chunk_keys=chunk_keys,
             output_file=output_file,
             config=lithops_cfg,
+            chunks=chunks,
+            bucket_name=state["bucket_name"] if used_bucket else None,
+            chunk_keys=chunk_keys,
         )
     finally:
-        if not no_cleanup:
-            # Clean all bucket data by default
+        if used_bucket:
+            if not no_cleanup:
+                console.print("[bold]Cleaning bucket data...[/bold]")
+                try:
+                    provider.clean_data(state)
+                    console.print("[green]\u2713[/green] All bucket data cleaned")
+                except Exception as exc:
+                    console.print(f"[yellow]Warning:[/yellow] Bucket cleanup failed: {exc}")
+            else:
+                if chunk_keys:
+                    keys_to_delete = list(set(chunk_keys))
+                    delete_chunks(state["bucket_name"], keys_to_delete, config=lithops_cfg)
+        elif not no_cleanup:
             console.print("[bold]Cleaning bucket data...[/bold]")
             try:
                 provider.clean_data(state)
-                console.print("[green]✓[/green] All bucket data cleaned")
+                console.print("[green]\u2713[/green] All bucket data cleaned")
             except Exception as exc:
                 console.print(f"[yellow]Warning:[/yellow] Bucket cleanup failed: {exc}")
-        else:
-            # Only clean uploaded chunks when --no-cleanup is specified
-            if chunk_keys:
-                keys_to_delete = list(set(chunk_keys))
-                delete_chunks(state["bucket_name"], keys_to_delete, config=lithops_cfg)
 
     if output_file:
-        console.print(f"\n[green]Output saved →[/green] [cyan]{output_file}[/cyan]")
+        console.print(f"\n[green]Output saved \u2192[/green] [cyan]{output_file}[/cyan]")
 
 
 @app.command()

@@ -58,6 +58,30 @@ def upload_file(
     return run_id, key
 
 
+def split_file(input_file: Path, lines_per_chunk: int = 100) -> list[bytes]:
+    chunks: list[bytes] = []
+    chunk_lines: list[str] = []
+
+    with input_file.open("r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            stripped = line.rstrip("\n")
+            if stripped.strip():
+                chunk_lines.append(stripped)
+            if len(chunk_lines) >= lines_per_chunk:
+                chunks.append("\n".join(chunk_lines).encode())
+                chunk_lines = []
+        if chunk_lines:
+            chunks.append("\n".join(chunk_lines).encode())
+
+    if not chunks:
+        raise ValueError(f"Input file '{input_file}' is empty.")
+    return chunks
+
+
+def read_file_bytes(input_file: Path) -> bytes:
+    return input_file.read_bytes()
+
+
 def delete_chunks(bucket_name: str, keys: list[str], config: dict) -> None:
     if keys:
         Storage(config=config).delete_objects(bucket_name, keys)

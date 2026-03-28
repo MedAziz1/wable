@@ -7,22 +7,28 @@ from lithops import FunctionExecutor
 @dataclass(slots=True)
 class WorkerArgs:
     cmd_template: str
-    bucket_name: str | None
-    chunk_key: str | None
+    chunk_data: bytes | None = None
+    bucket_name: str | None = None
+    chunk_key: str | None = None
 
 
 def _worker(args: WorkerArgs, storage) -> str:
     import subprocess
     import tempfile
 
-    if args.chunk_key is None:
-        cmd = args.cmd_template
-    else:
+    if args.chunk_data is not None:
+        with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tmp:
+            tmp.write(args.chunk_data)
+            tmp_path = tmp.name
+        cmd = args.cmd_template.replace("{INPUT}", tmp_path)
+    elif args.chunk_key is not None:
         data = storage.get_object(args.bucket_name, args.chunk_key)
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tmp:
             tmp.write(data)
             tmp_path = tmp.name
         cmd = args.cmd_template.replace("{INPUT}", tmp_path)
+    else:
+        cmd = args.cmd_template
 
     result = subprocess.run(
         cmd,
@@ -38,17 +44,26 @@ def _worker(args: WorkerArgs, storage) -> str:
 
 def run_command(
     cmd: str,
-    bucket_name: str | None,
-    chunk_keys: list[str] | None,
     output_file: Path | None,
     config: dict | None = None,
+    chunks: list[bytes] | None = None,
+    bucket_name: str | None = None,
+    chunk_keys: list[str] | None = None,
 ) -> None:
     fexec = FunctionExecutor(config=config)
 
-    iterdata = [
-        {"args": WorkerArgs(cmd_template=cmd, bucket_name=bucket_name, chunk_key=k)}
-        for k in (chunk_keys or [None])
-    ]
+    if chunks is not None:
+        iterdata = [
+            {"args": WorkerArgs(cmd_template=cmd, chunk_data=c)}
+            for c in chunks
+        ]
+    elif chunk_keys is not None:
+        iterdata = [
+            {"args": WorkerArgs(cmd_template=cmd, bucket_name=bucket_name, chunk_key=k)}
+            for k in chunk_keys
+        ]
+    else:
+        iterdata = [{"args": WorkerArgs(cmd_template=cmd)}]
 
     try:
         fexec.map(_worker, iterdata)
