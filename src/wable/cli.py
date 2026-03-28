@@ -90,22 +90,6 @@ def _deploy_runtime(lithops_cfg: dict, state: dict, provider_name: str) -> None:
         save_state(state, provider_name)
 
 
-def _load_config_from_file(file_path: Path) -> None:
-    """Load Lithops configuration from a YAML file and save it."""
-    console.print(f"[bold]Loading configuration from:[/bold] {file_path}")
-    try:
-        with open(file_path, 'r') as f:
-            new_cfg = yaml.safe_load(f)
-        if not new_cfg:
-            console.print("[red]Invalid or empty configuration file.[/red]")
-            raise typer.Exit(1)
-
-        LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        LITHOPS_CONFIG_FILE.write_text(yaml.dump(new_cfg, default_flow_style=False))
-        console.print(f"[green]Configuration loaded and saved to:[/green] {LITHOPS_CONFIG_FILE}")
-    except Exception as exc:
-        console.print(f"[red]Failed to load configuration:[/red] {exc}")
-        raise typer.Exit(1)
 
 
 app = typer.Typer(help="Wable - Parallel cloud command runner")
@@ -134,7 +118,6 @@ def config(
     timeout: int = typer.Option(None, "--timeout", help="Runtime timeout per execution (seconds)"),
     workers: int = typer.Option(None, "--workers", help="Maximum concurrent workers"),
     log_level: str = typer.Option(None, "--log-level", help="Log level"),
-    lithops_file: Path = typer.Option(None, "--lithops-file", "-f", exists=True, help="Load configuration from a Lithops YAML file"),
     dockerfile: Path = typer.Option(None, "--dockerfile", exists=True, help="Set a custom Dockerfile for runtime builds"),
     reset_dockerfile: bool = typer.Option(False, "--reset-dockerfile", help="Revert to the default bundled Dockerfile"),
     tools_script: Path = typer.Option(None, "--tools-script", exists=True, help="Set a custom tools install script (.sh) for runtime builds"),
@@ -147,10 +130,6 @@ def config(
 
     provider_name = provider.value
     backend_key = _BACKEND_CONFIG_KEYS[provider_name]
-
-    if lithops_file:
-        _load_config_from_file(lithops_file)
-        return
 
     cfg = read_lithops_config()
 
@@ -350,16 +329,17 @@ def run(
     no_cleanup: bool = typer.Option(False, "--no-cleanup", help="Do NOT clean bucket data after scan completes"),
     provider: Annotated[ProviderType, typer.Option("--provider", help="Cloud provider")] = ...,
 ):
-    """Execute a command across parallel cloud workers."""
+    """Execute a command across parallel cloud workers.
+
+    Use {INPUT} as placeholder for the split chunk path.
+    Use {NOSPLIT} as placeholder for the broadcast file path.
+    """
     INLINE_THRESHOLD = 4 * 1024 * 1024
 
     provider_name = provider.value
-    if no_split and input_file:
-        console.print("[red]Cannot use --input and --no-split together.[/red]")
-        raise typer.Exit(1)
 
-    if no_split and not workers:
-        console.print("[red]--workers is required with --no-split.[/red]")
+    if no_split and not input_file:
+        console.print("[red]--no-split requires --input. Use --no-split to broadcast a secondary file to all workers.[/red]")
         raise typer.Exit(1)
 
     state = _load_state_required(provider_name)
@@ -367,27 +347,14 @@ def run(
 
     chunks: list[bytes] | None = None
     chunk_keys: list[str] | None = None
+    nosplit_data: bytes | None = None
     used_bucket = False
 
     if no_split:
-        data = read_file_bytes(no_split)
-        if len(data) * workers < INLINE_THRESHOLD:
-            console.print(f"[bold]Broadcasting[/bold] [cyan]{no_split}[/cyan] (inline, {workers} workers)")
-            chunks = [data] * workers
-        else:
-            from wable.core.splitter import upload_file
-            console.print(f"[bold]Uploading[/bold] [cyan]{no_split}[/cyan] (bucket, {workers} workers)")
-            try:
-                run_id, key = upload_file(
-                    input_file=no_split,
-                    bucket_name=state["bucket_name"],
-                    config=lithops_cfg,
-                )
-            except Exception as exc:
-                raise typer.Exit(f"Failed to upload file: {exc}")
-            chunk_keys = [key] * workers
-            used_bucket = True
-    elif input_file:
+        nosplit_data = read_file_bytes(no_split)
+        console.print(f"[bold]Broadcasting[/bold] [cyan]{no_split}[/cyan] to all workers ({{NOSPLIT}})")
+
+    if input_file:
         console.print(f"[bold]Splitting[/bold] [cyan]{input_file}[/cyan] ({lines_per_chunk} lines/chunk)")
         try:
             local_chunks = split_file(input_file, lines_per_chunk)
@@ -422,6 +389,7 @@ def run(
             chunks=chunks,
             bucket_name=state["bucket_name"] if used_bucket else None,
             chunk_keys=chunk_keys,
+            nosplit_data=nosplit_data,
         )
     finally:
         if used_bucket:

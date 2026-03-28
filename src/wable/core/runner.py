@@ -10,6 +10,7 @@ class WorkerArgs:
     chunk_data: bytes | None = None
     bucket_name: str | None = None
     chunk_key: str | None = None
+    nosplit_data: bytes | None = None
 
 
 def _worker(args: WorkerArgs, storage) -> str:
@@ -30,6 +31,12 @@ def _worker(args: WorkerArgs, storage) -> str:
     else:
         cmd = args.cmd_template
 
+    if args.nosplit_data is not None:
+        with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tmp:
+            tmp.write(args.nosplit_data)
+            nosplit_path = tmp.name
+        cmd = cmd.replace("{NOSPLIT}", nosplit_path)
+
     result = subprocess.run(
         cmd,
         shell=True,
@@ -49,21 +56,22 @@ def run_command(
     chunks: list[bytes] | None = None,
     bucket_name: str | None = None,
     chunk_keys: list[str] | None = None,
+    nosplit_data: bytes | None = None,
 ) -> None:
     fexec = FunctionExecutor(config=config)
 
     if chunks is not None:
         iterdata = [
-            {"args": WorkerArgs(cmd_template=cmd, chunk_data=c)}
+            {"args": WorkerArgs(cmd_template=cmd, chunk_data=c, nosplit_data=nosplit_data)}
             for c in chunks
         ]
     elif chunk_keys is not None:
         iterdata = [
-            {"args": WorkerArgs(cmd_template=cmd, bucket_name=bucket_name, chunk_key=k)}
+            {"args": WorkerArgs(cmd_template=cmd, bucket_name=bucket_name, chunk_key=k, nosplit_data=nosplit_data)}
             for k in chunk_keys
         ]
     else:
-        iterdata = [{"args": WorkerArgs(cmd_template=cmd)}]
+        iterdata = [{"args": WorkerArgs(cmd_template=cmd, nosplit_data=nosplit_data)}]
 
     try:
         fexec.map(_worker, iterdata)
