@@ -334,7 +334,7 @@ def run(
     Use {INPUT} as placeholder for the split chunk path.
     Use {NOSPLIT} as placeholder for the broadcast file path.
     """
-    INLINE_THRESHOLD = 4 * 1024 * 1024
+    INLINE_THRESHOLD = 5 * 1024 * 1024
 
     provider_name = provider.value
 
@@ -390,27 +390,12 @@ def run(
             bucket_name=state["bucket_name"] if used_bucket else None,
             chunk_keys=chunk_keys,
             nosplit_data=nosplit_data,
+            no_cleanup=no_cleanup,
         )
     finally:
-        if used_bucket:
-            if not no_cleanup:
-                console.print("[bold]Cleaning bucket data...[/bold]")
-                try:
-                    provider.clean_data(state)
-                    console.print("[green]\u2713[/green] All bucket data cleaned")
-                except Exception as exc:
-                    console.print(f"[yellow]Warning:[/yellow] Bucket cleanup failed: {exc}")
-            else:
-                if chunk_keys:
-                    keys_to_delete = list(set(chunk_keys))
-                    delete_chunks(state["bucket_name"], keys_to_delete, config=lithops_cfg)
-        elif not no_cleanup:
-            console.print("[bold]Cleaning bucket data...[/bold]")
-            try:
-                provider.clean_data(state)
-                console.print("[green]\u2713[/green] All bucket data cleaned")
-            except Exception as exc:
-                console.print(f"[yellow]Warning:[/yellow] Bucket cleanup failed: {exc}")
+        if used_bucket and not no_cleanup and chunk_keys:
+            keys_to_delete = list(set(chunk_keys))
+            delete_chunks(state["bucket_name"], keys_to_delete, config=lithops_cfg)
 
     if output_file:
         console.print(f"\n[green]Output saved \u2192[/green] [cyan]{output_file}[/cyan]")

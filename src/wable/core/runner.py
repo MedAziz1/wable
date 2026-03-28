@@ -57,6 +57,7 @@ def run_command(
     bucket_name: str | None = None,
     chunk_keys: list[str] | None = None,
     nosplit_data: bytes | None = None,
+    no_cleanup: bool = False,
 ) -> None:
     fexec = FunctionExecutor(config=config)
 
@@ -84,4 +85,4 @@ def run_command(
         if output_file and out_lines:
             output_file.write_text("\n".join(out_lines) + "\n")
     finally:
-        fexec.clean(clean_cloudobjects=False, on_exit=True)
+        fexec.clean(clean_cloudobjects=not no_cleanup, on_exit=True)

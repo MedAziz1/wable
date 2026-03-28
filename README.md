@@ -21,15 +21,15 @@ Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@f
 
 ## How It Works
 
-1. **`wable init`** provisions cloud infrastructure (storage bucket, service account, container registry) via Terraform
+1. **`wable init`** provisions cloud infrastructure via Terraform
 2. **`wable config`** tunes performance settings (memory, workers, timeout) and configures Docker files
 3. **`wable build`** builds a Docker container and pushes it to the cloud registry
 4. **`wable deploy`** deploys the container as a serverless runtime (GCP Cloud Run or AWS Lambda)
-5. **`wable run`** splits your input file into chunks, uploads them to cloud storage, and fans out execution:
-   - Each chunk is sent to a separate cloud worker
-   - Workers download their chunk, run the command, and return output
+5. **`wable run`** splits your input file into chunks and fans out execution:
+   - Chunks are sent to cloud workers (inline for smaller runs, cloud storage fallback for larger runs)
+   - Workers run the command and return output
    - Results are aggregated and printed or saved to a file
-   - Chunks are cleaned up automatically after execution
+   - Bucket data is cleaned after execution by default (unless `--no-cleanup`)
 6. **`wable clean`** removes deployments or destroys all cloud resources
 
 All orchestration is handled by [Lithops](https://github.com/lithops-cloud/lithops), which manages worker invocation, concurrency limits, and progress tracking.
@@ -134,7 +134,7 @@ Custom Dockerfiles are validated for required Lithops components (lithops, gunic
 ### GCP
 
 ```bash
-wable init --provider gcp --project my-gcp-project-id
+wable init --provider gcp --id my-gcp-project-id
 wable build --provider gcp
 wable deploy --provider gcp
 wable status --provider gcp
@@ -147,7 +147,7 @@ Options:
 ### AWS
 
 ```bash
-wable init --provider aws --project my-aws-account
+wable init --provider aws --id my-aws-account-id
 wable build --provider aws
 wable deploy --provider aws
 wable status --provider aws
@@ -163,6 +163,24 @@ Options:
 - `wable build` builds the runtime container containing the required tools and pushes it to the registry
 - `wable deploy` deploys the runtime to the cloud
 - `wable status` checks if the runtime is deployed and active
+
+---
+
+## Cloud Services Used
+
+### AWS
+- **S3** - Storage for input chunks and scan results
+- **ECR** - Container registry for runtime images
+- **Lambda** - Serverless compute workers
+- **IAM** - Access control and execution roles
+
+### GCP
+- **Cloud Storage** - Storage for input chunks and scan results
+- **Artifact Registry** - Container registry for runtime images
+- **Cloud Run** - Serverless compute workers
+- **IAM** - Access control and service accounts
+
+---
 
 ### 2. Ongoing workflow
 
@@ -216,20 +234,6 @@ wable run --provider gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d exa
 wable clean --provider gcp --deployments  # Remove Lithops deployments only
 wable clean --provider aws --data          # Clean ALL data from storage (chunks, metadata, results)
 wable clean --provider aws                 # Destroy all cloud resources
-```
-
----
-
-## Command Reference
-
-```
-wable init   --project PROJECT [--region REGION] [--bucket BUCKET] [--provider PROVIDER]
-wable build  [--provider PROVIDER]
-wable deploy [--provider PROVIDER]
-wable status [--provider PROVIDER]
-wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [--no-split FILE] [-w WORKERS] [-o OUTPUT]
-wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--lithops-file PATH] [--dockerfile PATH] [--reset-dockerfile] [--tools-script PATH] [--reset-tools-script] [--reset] [--show]
-wable clean  [--provider PROVIDER] [--deployments] [--chunks]
 ```
 
 ---
