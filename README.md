@@ -11,26 +11,26 @@ Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@f
 ## Features
 
 - **Massively parallel execution** -- split any input file and run commands across hundreds of cloud workers simultaneously
-- **Pre-installed pentesting tools** -- ffuf, nuclei, httpx, feroxbuster baked into the runtime container
+- **Docker-based runtime** -- deploy the tools you need using Docker
 - **Chunk-based splitting** -- control granularity with `--split` (lines per chunk); Lithops handles concurrency
 - **Broadcast mode** -- send the same file to all workers without splitting via `--no-split`
-- **Provider-agnostic core** -- storage, runner, and runtime logic are decoupled from any specific cloud provider
-- **GCP Cloud Run** -- first-class support with Terraform-managed infrastructure
-- **AWS Lambda** -- first-class support with Terraform-managed infrastructure
-- **Extensible** -- add new cloud providers by implementing the `Provider` interface
+- **AWS and GCP** -- supported out of the box with Terraform-managed infrastructure
+- **Extensible** -- add new cloud providers by implementing the `Provider` interface; Azure and others may be added in the future
 
 ---
 
 ## How It Works
 
 1. **`wable init`** provisions cloud infrastructure (storage bucket, service account, container registry) via Terraform
-2. **`wable build`** builds a Docker container with pentesting tools and pushes it to the cloud registry
-3. **`wable deploy`** deploys the container as a serverless runtime (GCP Cloud Run or AWS Lambda)
-4. **`wable run`** splits your input file into chunks, uploads them to cloud storage, and fans out execution:
+2. **`wable config`** tunes performance settings (memory, workers, timeout) and configures Docker files
+3. **`wable build`** builds a Docker container and pushes it to the cloud registry
+4. **`wable deploy`** deploys the container as a serverless runtime (GCP Cloud Run or AWS Lambda)
+5. **`wable run`** splits your input file into chunks, uploads them to cloud storage, and fans out execution:
    - Each chunk is sent to a separate cloud worker
    - Workers download their chunk, run the command, and return output
    - Results are aggregated and printed or saved to a file
    - Chunks are cleaned up automatically after execution
+6. **`wable clean`** removes deployments or destroys all cloud resources
 
 All orchestration is handled by [Lithops](https://github.com/lithops-cloud/lithops), which manages worker invocation, concurrency limits, and progress tracking.
 
@@ -38,9 +38,16 @@ All orchestration is handled by [Lithops](https://github.com/lithops-cloud/litho
 
 ## Free Tiers
 
+Wable attempts to leverage the free tiers of the supported providers whenever possible. However, this does not guarantee you won't incur any charges. Running cloud functions involves additional resources beyond the free tier allowances, such as:
+
+- **GCP**: Artifact Registry storage for Docker images
+- **AWS**: ECR (Elastic Container Registry) storage for Docker images
+
+Always monitor your usage and check the up-to-date free tier details for each cloud provider before running workloads.
+
 ### GCP Cloud Run
 
-GCP Cloud Run offers a generous [free tier](https://cloud.google.com/run/pricing) that includes:
+GCP Cloud Run offers a [free tier](https://cloud.google.com/run/pricing) that includes:
 
 - **2 million requests/month**
 - **360,000 GB-seconds of memory**
@@ -62,12 +69,13 @@ Monitor usage in the [AWS Console](https://console.aws.amazon.com/billing).
 ## Install
 
 ```bash
-uv pip install -e ".[gcp]"   # For GCP Cloud Run
-uv pip install -e ".[aws]"   # For AWS Lambda
+uv pip install -e ".[gcp]"      # For GCP Cloud Run
+uv pip install -e ".[aws]"      # For AWS Lambda
+uv pip install -e ".[gcp,aws]"  # For both GCP and AWS
 ```
 
 **Requirements:**
-- Python 3.10-3.13
+- Python 3.13
 - [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.3
 - [Docker](https://docs.docker.com/get-docker/) (for `wable build`)
 
@@ -83,32 +91,41 @@ uv pip install -e ".[aws]"   # For AWS Lambda
 
 ### Performance Tuning
 
-**Default settings:** 512 MB memory, 800 workers, 900s timeout
+**Default settings:**
+- GCP Cloud Run: 512 MB memory, 800 workers, 900s timeout
+- AWS Lambda: 512 MB memory, 1000 workers, 900s timeout
+
+AWS Lambda has a maximum timeout of 15 minutes (900s). GCP Cloud Run supports timeouts up to 1 hour.
 
 ```bash
-wable config --memory 1024 --workers 100 --timeout 1800  # Max memory/timeout, min workers
-wable config --reset                                     # Restore defaults (512/800/900)
+wable config --provider gcp --memory 1024 --workers 100 --timeout 1800  # Adjust settings
+wable config --provider gcp --reset                                     # Restore defaults
+```
+
+**Note:** When config is changed (memory, workers, timeout), you must delete the current deployments and redeploy:
+```bash
+wable clean --provider gcp --deployments
+wable deploy --provider gcp
 ```
 
 ### Custom Dockerfile
 
-You can provide your own Dockerfile for the runtime container:
+You can provide your own Dockerfile or just customize the tools script:
 
 ```bash
-wable config --dockerfile ./MyDockerfile
-wable config --reset-dockerfile  # Revert to default
-wable config --show              # See which Dockerfile is active
+wable config --provider gcp --dockerfile ./MyDockerfile
+wable config --provider gcp --reset-dockerfile  # Revert to default
+wable config --provider gcp --tools-script ./my-tools.sh
+wable config --provider gcp --reset-tools-script  # Revert to default
+wable config --provider gcp --show              # See which Dockerfile is active
 ```
 
-The custom Dockerfile will be validated for required Lithops components (lithops, gunicorn, lithops_cloudrun.zip).
+**Dockerfile priority:**
+1. Custom Dockerfile — uses your Dockerfile as-is
+2. Custom tools script — bundled Dockerfile + your tools.sh
+3. Default — bundled docker/ directory with default tools.sh
 
-### Custom Lithops Config
-
-You can also provide your own `~/.lithops/config` file. Wable will merge its settings with your existing configuration, allowing you to:
-
-- Set custom storage backends (S3, Azure, etc.)
-- Override Lithops behavior
-- Use multiple compute backends
+Custom Dockerfiles are validated for required Lithops components (lithops, gunicorn, lithops_cloudrun.zip for GCP; lithops, awslambdaric, lithops_lambda.zip for AWS).
 
 ---
 
@@ -117,10 +134,10 @@ You can also provide your own `~/.lithops/config` file. Wable will merge its set
 ### GCP
 
 ```bash
-wable init --project my-gcp-project-id
-wable build
-wable deploy
-wable status
+wable init --provider gcp --project my-gcp-project-id
+wable build --provider gcp
+wable deploy --provider gcp
+wable status --provider gcp
 ```
 
 Options:
@@ -151,16 +168,16 @@ Options:
 
 **After changing the Dockerfile:**
 ```bash
-wable build
-wable clean --deployments
-wable deploy
+wable build --provider gcp
+wable clean --provider gcp --deployments
+wable deploy --provider gcp
 ```
 
 **Tune performance:**
 ```bash
-wable config --memory 512 --workers 200 --timeout 1800
-wable clean --deployments
-wable deploy
+wable config --provider gcp --memory 512 --workers 200 --timeout 1800
+wable clean --provider gcp --deployments
+wable deploy --provider gcp
 ```
 
 ---
@@ -169,35 +186,36 @@ wable deploy
 
 **Directory brute-force:**
 ```bash
-wable run -c "ffuf -u https://example.com/FUZZ -w {INPUT}" -i wordlist.txt -s 500
+wable run --provider gcp -c "ffuf -u https://example.com/FUZZ -w {INPUT}" -i wordlist.txt -s 500
 ```
 
 **Vulnerability scanning:**
 ```bash
-wable run -c "nuclei -u {INPUT} -silent" -i urls.txt -o findings.txt
+wable run --provider gcp -c "nuclei -u {INPUT} -silent" -i urls.txt -o findings.txt
 ```
 
 **HTTP probing:**
 ```bash
-wable run -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
+wable run --provider gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
 ```
 
 `{INPUT}` is replaced with the path to a temp file containing that worker's chunk. Use `-s` to control how many lines each worker gets (default: 100).
 
 **Broadcast mode (no splitting):**
 ```bash
-wable run -c "hashcat -m 0 {INPUT} -a 0" --no-split rockyou.txt -w 50
+wable run --provider gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com -resp -silent" --no-split resolvers.txt -w 50
 ```
 
-`--no-split` uploads the file once and gives every worker the full file. Requires `-w` to set the number of workers.
+`--no-split` broadcasts a file to all workers without splitting (e.g., resolvers). Use `{NOSPLIT}` in the command to reference the full file. Requires `-w` to set the number of workers.
 
 ---
 
 ## Cleanup
 
 ```bash
-wable clean --deployments  # Remove Lithops deployments only
-wable clean                # Destroy all cloud resources
+wable clean --provider gcp --deployments  # Remove Lithops deployments only
+wable clean --provider aws --data          # Clean ALL data from storage (chunks, metadata, results)
+wable clean --provider aws                 # Destroy all cloud resources
 ```
 
 ---
@@ -210,7 +228,7 @@ wable build  [--provider PROVIDER]
 wable deploy [--provider PROVIDER]
 wable status [--provider PROVIDER]
 wable run    --cmd CMD [-i INPUT] [-s LINES_PER_CHUNK] [--no-split FILE] [-w WORKERS] [-o OUTPUT]
-wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--dockerfile PATH] [--reset-dockerfile] [--reset] [--show]
+wable config [--memory MB] [--timeout SEC] [--workers NUM] [--log-level LEVEL] [--lithops-file PATH] [--dockerfile PATH] [--reset-dockerfile] [--tools-script PATH] [--reset-tools-script] [--reset] [--show]
 wable clean  [--provider PROVIDER] [--deployments] [--chunks]
 ```
 
