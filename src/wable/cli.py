@@ -82,6 +82,10 @@ def _deploy_runtime(lithops_cfg: dict, state: dict, provider_name: str) -> None:
 
     if status == DeployStatus.FAILED:
         raise typer.Exit("Runtime deployment failed.")
+    elif status == DeployStatus.ALREADY_EXISTS:
+        console.print("[yellow]Runtime already exists.[/yellow] Clear it to redeploy:")
+        console.print(f"  wable clean --provider {provider_name} --deployments")
+        return
 
     console.print("[green]Done.[/green] Runtime deployed successfully.")
     if service_name:
@@ -126,7 +130,7 @@ def config(
     provider: Annotated[ProviderType, typer.Option("--provider", help="Cloud provider")] = ...,
 ):
     """Configure Lithops runtime settings."""
-    from wable.config import CUSTOM_DOCKERFILE, CUSTOM_TOOLS_SCRIPT, read_lithops_config
+    from wable.config import custom_dockerfile_path, custom_tools_script_path, read_lithops_config
 
     provider_name = provider.value
     backend_key = _BACKEND_CONFIG_KEYS[provider_name]
@@ -140,38 +144,40 @@ def config(
     if show:
         console.print("[bold]Current Lithops configuration:[/bold]\n")
         console.print(yaml.dump(cfg, default_flow_style=False))
-        if CUSTOM_DOCKERFILE.exists():
-            console.print(f"[bold]Custom Dockerfile:[/bold] {CUSTOM_DOCKERFILE}")
+        df_path = custom_dockerfile_path(provider_name)
+        ts_path = custom_tools_script_path(provider_name)
+        if df_path.exists():
+            console.print(f"[bold]Custom Dockerfile:[/bold] {df_path}")
         else:
             console.print("[bold]Dockerfile:[/bold] default (bundled)")
-        if CUSTOM_TOOLS_SCRIPT.exists():
-            console.print(f"[bold]Custom tools script:[/bold] {CUSTOM_TOOLS_SCRIPT}")
+        if ts_path.exists():
+            console.print(f"[bold]Custom tools script:[/bold] {ts_path}")
         else:
             console.print("[bold]Tools:[/bold] default (bundled)")
         return
 
     if reset_dockerfile:
         from wable.config import reset_dockerfile as _reset_dockerfile
-        _reset_dockerfile()
+        _reset_dockerfile(provider_name)
         console.print("[green]Dockerfile reset to default.[/green]")
         return
 
     if reset_tools_script:
         from wable.config import reset_tools_script as _reset_tools_script
-        _reset_tools_script()
+        _reset_tools_script(provider_name)
         console.print("[green]Tools script reset to default.[/green]")
         return
 
     if tools_script:
         from wable.config import set_custom_tools_script
-        set_custom_tools_script(tools_script)
+        set_custom_tools_script(tools_script, provider=provider_name)
         console.print(f"[green]Custom tools script set:[/green] {tools_script}")
         console.print("[dim]Run 'wable build' to rebuild with the new tools.[/dim]")
         return
 
     if dockerfile:
         from wable.config import set_custom_dockerfile
-        warnings_list = set_custom_dockerfile(dockerfile, provider=provider)
+        warnings_list = set_custom_dockerfile(dockerfile, provider=provider_name)
         console.print(f"[green]Custom Dockerfile set:[/green] {dockerfile}")
         for w in warnings_list:
             console.print(f"  [yellow]Warning:[/yellow] {w}")
@@ -254,18 +260,39 @@ def build(
     provider: Annotated[ProviderType, typer.Option("--provider", help="Cloud provider")] = ...,
 ):
     """Build and push the container runtime image to the registry."""
+    from python_on_whales import docker as docker_client
+    import subprocess
+    docker_running = False
+    try:
+        docker_client.ping()
+        docker_running = True
+    except Exception:
+        # Fallback: try docker CLI directly
+        try:
+            subprocess.run(["docker", "info"], check=True, capture_output=True, timeout=5)
+            docker_running = True
+        except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
+            pass
+
+    if not docker_running:
+        console.print("[red]Docker is not running or not accessible.[/red] Please start Docker and try again.")
+        raise typer.Exit(1)
+
     provider_name = provider.value
     state = _load_state_required(provider_name)
     provider, _ = _get_provider_config(state, provider_name)
 
-    from wable.config import get_dockerfile_dir, CUSTOM_DOCKERFILE, CUSTOM_TOOLS_SCRIPT
+    from wable.config import get_dockerfile_dir, custom_dockerfile_path, custom_tools_script_path
     docker_dir = get_dockerfile_dir(provider_name)
 
+    df_path = custom_dockerfile_path(provider_name)
+    ts_path = custom_tools_script_path(provider_name)
+
     console.print(f"[bold]Building runtime image[/bold] (provider=[cyan]{provider_name}[/cyan])")
-    if CUSTOM_DOCKERFILE.exists():
-        console.print(f"  dockerfile : [cyan]{CUSTOM_DOCKERFILE}[/cyan]")
-    elif CUSTOM_TOOLS_SCRIPT.exists():
-        console.print(f"  tools      : [cyan]{CUSTOM_TOOLS_SCRIPT}[/cyan]")
+    if df_path.exists():
+        console.print(f"  dockerfile : [cyan]{df_path}[/cyan]")
+    elif ts_path.exists():
+        console.print(f"  tools      : [cyan]{ts_path}[/cyan]")
     else:
         console.print("  tools      : default (bundled)")
 
@@ -309,13 +336,8 @@ def deploy(
     console.print(f"[bold]Deploying runtime[/bold] (provider=[cyan]{provider_name}[/cyan])")
 
     provider, lithops_cfg = _get_provider_config(state, provider_name, apply_patches=True)
-    write_lithops_config(lithops_cfg)
 
-    try:
-        _deploy_runtime(lithops_cfg, state, provider_name)
-    except Exception:
-        console.print_exception()
-        raise typer.Exit(1)
+    _deploy_runtime(lithops_cfg, state, provider_name)
 
 
 @app.command()

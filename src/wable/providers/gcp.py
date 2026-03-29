@@ -116,8 +116,8 @@ class GCPProvider(Provider):
         """Clean up Lithops Cloud Run services and clear runtime metadata cache."""
         from google.cloud import run_v2
 
-        project_id = lithops_config['gcp_cloudrun']['project_name']
-        region = lithops_config['gcp_cloudrun']['region']
+        project_id = lithops_config['gcp']['project_name']
+        region = lithops_config['gcp']['region']
 
         client = run_v2.ServicesClient()
         parent = f"projects/{project_id}/locations/{region}"

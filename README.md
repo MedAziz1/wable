@@ -97,13 +97,16 @@ uv pip install -e ".[gcp,aws]"  # For both GCP and AWS
 
 AWS Lambda has a maximum timeout of 15 minutes (900s). GCP Cloud Run supports timeouts up to 1 hour.
 
+**Note:** `max_workers` limits the number of concurrent workers, not the total workers created. For large workloads, Lithops may create more instances over time, but never more than this limit simultaneously.
+
 ```bash
 wable config --provider gcp --memory 1024 --workers 100 --timeout 1800  # Adjust settings
 wable config --provider gcp --reset                                     # Restore defaults
 ```
 
-**Note:** When config is changed (memory, workers, timeout), you must delete the current deployments and redeploy:
+**Note:** When config is changed (memory, workers, timeout), you must rebuild the runtime image and redeploy:
 ```bash
+wable build --provider gcp
 wable clean --provider gcp --deployments
 wable deploy --provider gcp
 ```

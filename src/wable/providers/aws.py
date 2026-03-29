@@ -95,7 +95,7 @@ class AWSProvider(Provider):
             fexec = FunctionExecutor(config=lithops_config)
             # List and delete Lambda functions created by Lithops
             import boto3
-            lambda_client = boto3.client('lambda', region_name=lithops_config['aws_lambda']['region'])
+            lambda_client = boto3.client('lambda', region_name=lithops_config['aws']['region'])
             
             prefix = "lithops-worker-"
             response = lambda_client.list_functions()

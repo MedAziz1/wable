@@ -10,8 +10,12 @@ from .core.utils import get_package_dir
 WABLE_DIR = Path.home() / ".wable"
 STATE_FILE = WABLE_DIR / "state.json"
 LITHOPS_CONFIG_FILE = Path.home() / ".lithops" / "config"
-CUSTOM_DOCKERFILE = WABLE_DIR / "Dockerfile"
-CUSTOM_TOOLS_SCRIPT = WABLE_DIR / "tools.sh"
+def custom_dockerfile_path(provider: str) -> Path:
+    return WABLE_DIR / f"Dockerfile.{provider}"
+
+
+def custom_tools_script_path(provider: str) -> Path:
+    return WABLE_DIR / f"tools-{provider}.sh"
 _BUNDLED_DOCKER_DIR = get_package_dir("docker")
 
 _ZIP_NAMES = {
@@ -100,31 +104,31 @@ _REQUIRED_MARKERS = {
 
 
 def set_custom_dockerfile(src: Path, provider: str = "gcp") -> list[str]:
-    """Copy a user Dockerfile to ~/.wable/Dockerfile. Returns a list of warnings."""
+    """Copy a user Dockerfile to ~/.wable/Dockerfile.<provider>. Returns a list of warnings."""
     warnings: list[str] = []
     content = src.read_text()
     for keyword, context in _REQUIRED_MARKERS[provider]:
         if keyword not in content:
             warnings.append(f"Missing '{keyword}' ({context}) — the Lithops runtime may not work correctly")
     WABLE_DIR.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, CUSTOM_DOCKERFILE)
+    shutil.copy2(src, custom_dockerfile_path(provider))
     return warnings
 
 
-def reset_dockerfile() -> None:
+def reset_dockerfile(provider: str) -> None:
     """Remove the custom Dockerfile so the bundled default is used."""
-    CUSTOM_DOCKERFILE.unlink(missing_ok=True)
+    custom_dockerfile_path(provider).unlink(missing_ok=True)
 
 
-def set_custom_tools_script(src: Path) -> None:
-    """Copy a user tools script to ~/.wable/tools.sh."""
+def set_custom_tools_script(src: Path, provider: str = "gcp") -> None:
+    """Copy a user tools script to ~/.wable/tools-<provider>.sh."""
     WABLE_DIR.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, CUSTOM_TOOLS_SCRIPT)
+    shutil.copy2(src, custom_tools_script_path(provider))
 
 
-def reset_tools_script() -> None:
+def reset_tools_script(provider: str) -> None:
     """Remove the custom tools script so the bundled default is used."""
-    CUSTOM_TOOLS_SCRIPT.unlink(missing_ok=True)
+    custom_tools_script_path(provider).unlink(missing_ok=True)
 
 
 def get_dockerfile_dir(provider: str = "gcp") -> Path:
@@ -135,20 +139,23 @@ def get_dockerfile_dir(provider: str = "gcp") -> Path:
     2. Custom tools script — bundled Dockerfile + user's tools.sh.
     3. Default — bundled docker/ directory with default tools.sh.
     """
-    if CUSTOM_DOCKERFILE.exists():
+    dockerfile = custom_dockerfile_path(provider)
+    tools_script = custom_tools_script_path(provider)
+
+    if dockerfile.exists():
         build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
-        shutil.copy2(CUSTOM_DOCKERFILE, build_dir / "Dockerfile")
+        shutil.copy2(dockerfile, build_dir / "Dockerfile")
         zip_name = _ZIP_NAMES.get(provider, "lithops_cloudrun.zip")
         shutil.copy2(_BUNDLED_DOCKER_DIR / zip_name, build_dir / zip_name)
         return build_dir
 
-    if CUSTOM_TOOLS_SCRIPT.exists():
+    if tools_script.exists():
         build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
         provider_dockerfile = f"Dockerfile.{provider}"
         shutil.copy2(_BUNDLED_DOCKER_DIR / provider_dockerfile, build_dir / "Dockerfile")
         zip_name = _ZIP_NAMES.get(provider, "lithops_cloudrun.zip")
         shutil.copy2(_BUNDLED_DOCKER_DIR / zip_name, build_dir / zip_name)
-        shutil.copy2(CUSTOM_TOOLS_SCRIPT, build_dir / "tools.sh")
+        shutil.copy2(tools_script, build_dir / "tools.sh")
         return build_dir
 
     return _BUNDLED_DOCKER_DIR

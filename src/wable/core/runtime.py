@@ -18,13 +18,16 @@ def _get_runtime_config(config: dict) -> tuple[str, str, dict]:
 def check_runtime_exists(config: dict) -> bool:
     """Check if the Lithops runtime is deployed."""
     try:
-        _, runtime_name, _ = _get_runtime_config(config)
+        backend_name, runtime_name, backend_config = _get_runtime_config(config)
         if not runtime_name:
             return False
 
         from lithops import FunctionExecutor
+        from lithops.version import __version__
+        
         fexec = FunctionExecutor(config=config)
-        runtime_key = fexec.compute_handler.get_runtime_key(runtime_name)
+        memory = backend_config.get('runtime_memory', 256)
+        runtime_key = fexec.compute_handler.get_runtime_key(runtime_name, memory, __version__)
         runtime_meta = fexec.internal_storage.get_runtime_meta(runtime_key)
         return runtime_meta is not None
     except Exception:
