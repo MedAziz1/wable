@@ -121,7 +121,7 @@ def config(
     memory: int = typer.Option(None, "--memory", help="Runtime memory per worker (MB)"),
     timeout: int = typer.Option(None, "--timeout", help="Runtime timeout per execution (seconds)"),
     workers: int = typer.Option(None, "--workers", help="Maximum concurrent workers"),
-    log_level: str = typer.Option(None, "--log-level", help="Log level"),
+    log_level: str = typer.Option(None, "--log-level", help="Log level (DEBUG|INFO|WARNING|ERROR|CRITICAL)", case_sensitive=False, autocompletion=lambda: ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]),
     dockerfile: Path = typer.Option(None, "--dockerfile", exists=True, help="Set a custom Dockerfile for runtime builds"),
     reset_dockerfile: bool = typer.Option(False, "--reset-dockerfile", help="Revert to the default bundled Dockerfile"),
     tools_script: Path = typer.Option(None, "--tools-script", exists=True, help="Set a custom tools install script (.sh) for runtime builds"),

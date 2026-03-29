@@ -104,7 +104,13 @@ wable config --provider gcp --memory 1024 --workers 100 --timeout 1800  # Adjust
 wable config --provider gcp --reset                                     # Restore defaults
 ```
 
-**Note:** When config is changed (memory, workers, timeout), you must rebuild the runtime image and redeploy:
+**Note:** When config is changed (memory, workers, timeout), you only need to redeploy:
+```bash
+wable clean --provider gcp --deployments
+wable deploy --provider gcp
+```
+
+For changes to the Dockerfile or tools script, rebuild the image first:
 ```bash
 wable build --provider gcp
 wable clean --provider gcp --deployments
