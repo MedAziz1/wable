@@ -436,3 +436,6 @@ terraform/**/crash.log
 
 # Wable local state
 .wable/
+
+# Kilocode
+.kilocode/

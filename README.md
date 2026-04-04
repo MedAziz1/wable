@@ -10,11 +10,10 @@ Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@f
 
 ## Features
 
-- **Massively parallel execution** -- split any input file and run commands across hundreds of cloud workers simultaneously
+- **Massively parallel execution** -- split any input file and run commands across hundreds of cloud workers simultaneously via AWS Lambda or GCP Cloud Run
 - **Docker-based runtime** -- deploy the tools you need using Docker
 - **Chunk-based splitting** -- control granularity with `--split` (lines per chunk); Lithops handles concurrency
 - **Broadcast mode** -- send the same file to all workers without splitting via `--no-split`
-- **AWS and GCP** -- supported out of the box with Terraform-managed infrastructure
 - **Extensible** -- add new cloud providers by implementing the `Provider` interface; Azure and others may be added in the future
 
 ---
@@ -38,10 +37,10 @@ All orchestration is handled by [Lithops](https://github.com/lithops-cloud/litho
 
 ## Free Tiers
 
-Wable attempts to leverage the free tiers of the supported providers whenever possible. However, this does not guarantee you won't incur any charges. Running cloud functions involves additional resources beyond the free tier allowances, such as:
+Wable attempts to leverage the free tiers of the supported providers whenever possible. However, this does not guarantee you won't incur any charges. In fact, heavy workloads will definetly incur charges over time. Running cloud functions involves additional resources beyond the free tier allowances, such as:
 
-- **GCP**: Artifact Registry storage for Docker images
-- **AWS**: ECR (Elastic Container Registry) storage for Docker images
+- **GCP**: Artifact Registry storage for Docker images and Cloud Storage
+- **AWS**: ECR (Elastic Container Registry) storage for Docker images and S3 
 
 Always monitor your usage and check the up-to-date free tier details for each cloud provider before running workloads.
 
@@ -52,6 +51,13 @@ GCP Cloud Run offers a [free tier](https://cloud.google.com/run/pricing) that in
 - **2 million requests/month**
 - **360,000 GB-seconds of memory**
 - **180,000 vCPU-seconds of compute**
+
+GCP Cloud Storage offers a [free tier](https://cloud.google.com/storage/pricing#cloud-storage-always-free) that includes:
+
+- **5 GB-months of Standard storage**
+- **5,000 Class A operations/month** (write operations like PUT, COPY, LIST)
+- **50,000 Class B operations/month** (read operations like GET, SELECT)
+- **100 GB data transfer out/month** to GCP destinations
 
 Monitor usage in the [GCP Console](https://console.cloud.google.com/billing).
 
@@ -81,6 +87,19 @@ uv pip install -e ".[gcp,aws]"  # For both GCP and AWS
 
 **GCP-specific:**
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install) + `gcloud auth application-default login`
+
+Before running wable with GCP, ensure the following APIs are enabled in your project:
+
+- **Cloud Run API** (`run.googleapis.com`) -- Serverless compute
+- **Artifact Registry API** (`artifactregistry.googleapis.com`) -- Container registry
+- **Cloud Build API** (`cloudbuild.googleapis.com`) -- Docker image builds
+
+You can enable these via the GCP Console or using gcloud:
+
+```bash
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+```
+
 
 **AWS-specific:**
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) + `aws configure`
@@ -170,8 +189,10 @@ Options:
 
 - `wable init` creates a storage bucket, IAM roles, and container registry via Terraform
 - `wable build` builds the runtime container containing the required tools and pushes it to the registry
-- `wable deploy` deploys the runtime to the cloud
+- `wable deploy` deploys the runtime to the cloud (optional -- see note below)
 - `wable status` checks if the runtime is deployed and active
+
+**Note on auto-deployment:** The `wable run` command automatically deploys the runtime if one doesn't exist. This means you can skip `wable deploy` and go directly from `wable build` to `wable run`. 
 
 ---
 
@@ -227,6 +248,16 @@ wable run --provider gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o ali
 ```
 
 `{INPUT}` is replaced with the path to a temp file containing that worker's chunk. Use `-s` to control how many lines each worker gets (default: 100).
+
+**Splitting:**
+- `-s 1` means 1 line per chunk (e.g., 54 URLs with `-s 1` creates 54 chunks, one per worker)
+- `-s 200` means 200 lines per chunk
+- Default is 100 lines per chunk
+
+**Example with 1 URL per worker:**
+```bash
+wable run --provider gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 1 -o alive.txt
+```
 
 **Broadcast mode (no splitting):**
 ```bash
