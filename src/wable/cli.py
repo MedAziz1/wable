@@ -583,6 +583,7 @@ def clean(
         console.print(
             f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider_name}[/cyan])"
         )
+        provider.apply_patches()
         lithops_cfg = provider.lithops_config(state)
 
         try:

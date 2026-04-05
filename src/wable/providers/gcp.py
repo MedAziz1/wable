@@ -140,29 +140,42 @@ class GCPProvider(Provider):
 
     def cleanup_jobs(self, lithops_config: dict) -> int:
         """Clean up Lithops Cloud Run services and clear runtime metadata."""
-        deleted_count = 0
-        errors = []
+        import logging
 
-        client = run_v2.ServicesClient()
-        project_id = lithops_config.get("gcp", {}).get("project_name")
-        region = lithops_config.get("gcp", {}).get("region")
-
-        if not project_id or not region:
-            raise ValueError("Missing project_id or region in lithops config")
-
-        parent = f"projects/{project_id}/locations/{region}"
-
-        for service in client.list_services(parent=parent):
-            container_image = service.template.containers[0].image
-            if IMAGE_NAME in container_image:
-                try:
-                    client.delete_service(name=service.name)
-                    deleted_count += 1
-                except Exception as e:
-                    errors.append(f"Failed to delete {service.name}: {e}")
-
+        logger = logging.getLogger(__name__)
         import os
         import shutil
+
+        errors = []
+        deleted_count = 0
+
+        try:
+            from lithops import FunctionExecutor
+            from lithops.version import __version__
+
+            fexec = FunctionExecutor(config=lithops_config)
+            runtime_name = lithops_config.get("gcp_cloudrun", {}).get("runtime")
+            memory = lithops_config.get("gcp_cloudrun", {}).get("runtime_memory", 256)
+            if runtime_name:
+                try:
+                    fexec.compute_handler.delete_runtime(
+                        runtime_name, memory, __version__
+                    )
+                    deleted_count += 1
+                    logger.info(f"Deleted Cloud Run runtime: {runtime_name}")
+                except Exception as e:
+                    errors.append(
+                        f"Failed to delete Cloud Run runtime {runtime_name}: {e}"
+                    )
+                runtime_key = fexec.compute_handler.get_runtime_key(
+                    runtime_name, memory, __version__
+                )
+                try:
+                    fexec.internal_storage.delete_runtime_meta(runtime_key)
+                except Exception as e:
+                    errors.append(f"Failed to delete runtime metadata: {e}")
+        except Exception as e:
+            errors.append(f"Failed to initialize Lithops FunctionExecutor: {e}")
 
         cache_dir = os.path.expanduser("~/.lithops/cache")
         if os.path.exists(cache_dir):
