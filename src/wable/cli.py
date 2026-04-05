@@ -86,17 +86,21 @@ def _get_provider_config(
     return provider, cfg
 
 
-def _deploy_runtime(lithops_cfg: dict, state: dict, provider_name: str) -> None:
+def _deploy_runtime(
+    lithops_cfg: dict, state: dict, provider_name: str, force: bool = False
+) -> None:
     """Deploy the Lithops runtime and update state with service name."""
     from wable.core.runtime import deploy_runtime
 
-    status, service_name = deploy_runtime(lithops_cfg)
+    status, service_name = deploy_runtime(lithops_cfg, force=force)
 
     if status == DeployStatus.FAILED:
         raise typer.Exit("Runtime deployment failed.")
     elif status == DeployStatus.ALREADY_EXISTS:
-        console.print("[yellow]Runtime already exists.[/yellow] Clear it to redeploy:")
-        console.print(f"  wable clean --provider {provider_name} --deployments")
+        console.print(
+            "[yellow]Runtime already exists.[/yellow] Use --force to redeploy:"
+        )
+        console.print(f"  wable deploy --provider {provider_name} --force")
         return
 
     console.print("[green]Done.[/green] Runtime deployed successfully.")
@@ -412,6 +416,9 @@ def deploy(
     provider: Annotated[
         ProviderType, typer.Option("--provider", help="Cloud provider")
     ] = ...,
+    force: bool = typer.Option(
+        False, "--force", "-f", help="Force redeploy even if runtime exists"
+    ),
 ):
     """Deploy the Lithops runtime to the cloud."""
     provider_name = provider.value
@@ -430,7 +437,7 @@ def deploy(
         state, provider_name, apply_patches=True
     )
 
-    _deploy_runtime(lithops_cfg, state, provider_name)
+    _deploy_runtime(lithops_cfg, state, provider_name, force=force)
 
 
 @app.command()
