@@ -34,32 +34,41 @@ class GCPProvider(Provider):
 
         outputs = _tf_outputs(terraform_dir)
         sa_email = outputs.get("service_account_email", "")
-        
+
         # Generate JSON key for the service account using SDK
         from ..config import WABLE_DIR
+
         key_path = WABLE_DIR / "gcp_credentials.json"
-        
+
         try:
             client = iam_admin_v1.IAMCredentialsClient()
-            
+
             # Create service account key
             response = client.generate_service_account_key(
                 name=f"projects/{project_id}/serviceAccounts/{sa_email}"
             )
-            
+
             # Save key to file
-            with open(key_path, 'w') as f:
+            with open(key_path, "w") as f:
                 f.write(response.key_data)
-                
+
         except Exception:
             # Fallback to gcloud CLI if SDK fails
-            _run([
-                "gcloud", "iam", "service-accounts", "keys", "create",
-                str(key_path),
-                "--iam-account", sa_email,
-                "--project", project_id,
-                "--quiet"
-            ])
+            _run(
+                [
+                    "gcloud",
+                    "iam",
+                    "service-accounts",
+                    "keys",
+                    "create",
+                    str(key_path),
+                    "--iam-account",
+                    sa_email,
+                    "--project",
+                    project_id,
+                    "--quiet",
+                ]
+            )
 
         return {
             "provider": "gcp",
@@ -72,38 +81,55 @@ class GCPProvider(Provider):
         }
 
     def clean(self, state: dict) -> None:
+        import logging
+
+        logger = logging.getLogger(__name__)
+
         try:
             client = run_v2.ServicesClient()
             parent = f"projects/{state['project_id']}/locations/{state['region']}"
-            
+
             services = client.list_services(parent=parent)
-            
+
             for service in services:
                 container_image = service.template.containers[0].image
                 if IMAGE_NAME in container_image:
                     try:
                         client.delete_service(name=service.name)
+                        logger.info(f"Deleted Cloud Run service: {service.name}")
                     except exceptions.NotFound:
-                        pass
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+                        logger.warning(f"Service already gone: {service.name}")
+                    except Exception as e:
+                        logger.error(f"Failed to delete service {service.name}: {e}")
+        except Exception as e:
+            logger.warning(f"Failed to list Cloud Run services: {e}")
 
-        # Clean up GCS bucket data
         self._clean_bucket_data(state)
-        
+
         # Clean up container images
         if "runtime_image" in state:
-            _run(["gcloud", "artifacts", "docker", "images", "delete",
-                  state["runtime_image"], "--quiet",
-                  "--project", state["project_id"]])
+            _run(
+                [
+                    "gcloud",
+                    "artifacts",
+                    "docker",
+                    "images",
+                    "delete",
+                    state["runtime_image"],
+                    "--quiet",
+                    "--project",
+                    state["project_id"],
+                ]
+            )
 
         # Clean up Terraform resources
         var_args = [
-            "-var", f"project_id={state['project_id']}",
-            "-var", f"region={state['region']}",
-            "-var", f"bucket_name={state['bucket_name']}",
+            "-var",
+            f"project_id={state['project_id']}",
+            "-var",
+            f"region={state['region']}",
+            "-var",
+            f"bucket_name={state['bucket_name']}",
         ]
         terraform_dir = get_package_dir("terraform/gcp")
         _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
@@ -114,71 +140,91 @@ class GCPProvider(Provider):
 
     def cleanup_jobs(self, lithops_config: dict) -> int:
         """Clean up Lithops Cloud Run services and clear runtime metadata."""
-        from lithops import FunctionExecutor
-        from lithops.version import __version__
+        deleted_count = 0
+        errors = []
 
-        try:
-            fexec = FunctionExecutor(config=lithops_config)
-            runtime_name = lithops_config.get('gcp_cloudrun', {}).get('runtime')
-            memory = lithops_config.get('gcp_cloudrun', {}).get('runtime_memory', 512)
-            if runtime_name:
-                fexec.compute_handler.delete_runtime(runtime_name, memory, __version__)
-                runtime_key = fexec.compute_handler.get_runtime_key(runtime_name, memory, __version__)
-                fexec.internal_storage.delete_runtime_meta(runtime_key)
-        except Exception:
-            pass
+        client = run_v2.ServicesClient()
+        project_id = lithops_config.get("gcp", {}).get("project_name")
+        region = lithops_config.get("gcp", {}).get("region")
+
+        if not project_id or not region:
+            raise ValueError("Missing project_id or region in lithops config")
+
+        parent = f"projects/{project_id}/locations/{region}"
+
+        for service in client.list_services(parent=parent):
+            container_image = service.template.containers[0].image
+            if IMAGE_NAME in container_image:
+                try:
+                    client.delete_service(name=service.name)
+                    deleted_count += 1
+                except Exception as e:
+                    errors.append(f"Failed to delete {service.name}: {e}")
 
         import os
         import shutil
+
         cache_dir = os.path.expanduser("~/.lithops/cache")
         if os.path.exists(cache_dir):
             shutil.rmtree(cache_dir)
 
-        return 0
+        if errors:
+            raise RuntimeError(
+                f"Cleanup completed with {len(errors)} error(s): {'; '.join(errors)}"
+            )
+
+        return deleted_count
 
     def _clean_bucket_data(self, state: dict) -> None:
         """Clean all data from GCS bucket."""
+        import logging
+
+        logger = logging.getLogger(__name__)
         from google.cloud import storage
-        
+
         try:
-            client = storage.Client(project=state['project_id'])
-            bucket = client.bucket(state['bucket_name'])
-            
-            # Delete all blobs
-            blobs = bucket.list_blobs()
+            client = storage.Client(project=state["project_id"])
+            bucket = client.bucket(state["bucket_name"])
+
+            blobs = list(bucket.list_blobs())
             for blob in blobs:
                 blob.delete()
-        except Exception:
-            pass
+            logger.info(
+                f"Deleted {len(blobs)} blobs from bucket {state['bucket_name']}"
+            )
+        except Exception as e:
+            logger.error(f"Failed to clean bucket {state['bucket_name']}: {e}")
 
     def lithops_config(self, state: dict) -> dict:
         """Generate Lithops configuration from template."""
         import yaml
         from wable.config import read_lithops_config
-        
+
         config_dir = get_package_dir("config")
         config_file = config_dir / "lithops-gcp.yaml"
-        
+
         if not config_file.exists():
             raise FileNotFoundError(
                 f"Lithops config template not found at {config_file}. "
                 "This should be packaged with the wable installation."
             )
-        
-        with open(config_file, 'r') as f:
+
+        with open(config_file, "r") as f:
             config_content = f.read()
-        
+
         template = Template(config_content)
-        
-        rendered = template.safe_substitute({
-            'PROJECT_ID': state['project_id'],
-            'REGION': state['region'],
-            'BUCKET_NAME': state['bucket_name'],
-            'CREDENTIALS_PATH': state.get('credentials_path', ''),
-            'RUNTIME_IMAGE': state.get('runtime_image', ''),
-            'DOCKER_SERVER': f"{state['region']}-docker.pkg.dev",
-        })
-        
+
+        rendered = template.safe_substitute(
+            {
+                "PROJECT_ID": state["project_id"],
+                "REGION": state["region"],
+                "BUCKET_NAME": state["bucket_name"],
+                "CREDENTIALS_PATH": state.get("credentials_path", ""),
+                "RUNTIME_IMAGE": state.get("runtime_image", ""),
+                "DOCKER_SERVER": f"{state['region']}-docker.pkg.dev",
+            }
+        )
+
         base_config = yaml.safe_load(rendered)
 
         user_config = read_lithops_config()
@@ -197,15 +243,20 @@ class GCPProvider(Provider):
 
     def apply_patches(self) -> None:
         from wable.core.patches import patch_image_name_format
+
         patch_image_name_format()
 
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from python_on_whales import docker
-        
+
         if docker_dir is None:
             docker_dir = get_package_dir("docker")
         image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
-        dockerfile = docker_dir / ("Dockerfile.gcp" if docker_dir == get_package_dir("docker") else "Dockerfile")
+        dockerfile = docker_dir / (
+            "Dockerfile.gcp"
+            if docker_dir == get_package_dir("docker")
+            else "Dockerfile"
+        )
         docker.build(
             str(docker_dir),
             file=str(dockerfile),
@@ -219,23 +270,20 @@ class GCPProvider(Provider):
         from python_on_whales import docker
         from google.auth.transport.requests import Request
         from google.oauth2 import service_account
-        
+
         credentials = service_account.Credentials.from_service_account_file(
-            state['credentials_path'],
-            scopes=[OAUTH_SCOPE]
+            state["credentials_path"], scopes=[OAUTH_SCOPE]
         )
         auth_req = Request()
         credentials.refresh(auth_req)
         access_token = credentials.token
-        
-        registry = state['repository_url'].split('/')[0]
-        
+
+        registry = state["repository_url"].split("/")[0]
+
         docker.login(
-            server=registry,
-            username="oauth2accesstoken", 
-            password=access_token
+            server=registry, username="oauth2accesstoken", password=access_token
         )
-        
+
         # Push image
         image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
         docker.push(image_url)
