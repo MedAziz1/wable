@@ -99,3 +99,5 @@ resource "aws_iam_user_policy_attachment" "wable" {
 resource "aws_iam_access_key" "wable" {
   user = aws_iam_user.wable.name
 }
+
+

@@ -13,6 +13,13 @@ unzip -q /tmp/nuclei.zip -d /usr/local/bin nuclei
 chmod +x /usr/local/bin/nuclei
 rm /tmp/nuclei.zip
 
+NUCLEI_TEMPLATES_VERSION=$(curl -s https://api.github.com/repos/projectdiscovery/nuclei-templates/releases/latest | grep '"tag_name"' | cut -d'"' -f4 | tr -d 'v')
+curl -fsSL "https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/v${NUCLEI_TEMPLATES_VERSION}.zip" \
+  -o /tmp/nuclei-templates.zip
+unzip -q /tmp/nuclei-templates.zip -d /opt
+mv /opt/nuclei-templates-* /opt/nuclei-templates
+rm /tmp/nuclei-templates.zip
+
 HTTPX_VERSION=$(curl -s https://api.github.com/repos/projectdiscovery/httpx/releases/latest | grep '"tag_name"' | cut -d'"' -f4 | tr -d 'v')
 curl -fsSL "https://github.com/projectdiscovery/httpx/releases/latest/download/httpx_${HTTPX_VERSION}_linux_amd64.zip" \
   -o /tmp/httpx.zip

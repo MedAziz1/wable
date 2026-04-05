@@ -71,9 +71,6 @@ def deploy_runtime(config: dict) -> tuple:
         return DeployStatus.FAILED, None
 
 
-def ensure_runtime_deployed(config: dict) -> None:
-    """Ensure runtime is deployed, raise error if not."""
-    if not check_runtime_exists(config):
-        raise RuntimeError(
-            "Runtime not deployed. Run 'wable deploy' first to deploy the runtime."
-        )
+def ensure_runtime_deployed(config: dict) -> bool:
+    """Ensure runtime is deployed. Returns True if deployed, False otherwise."""
+    return check_runtime_exists(config)

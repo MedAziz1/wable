@@ -367,6 +367,11 @@ def run(
     state = _load_state_required(provider_name)
     provider, lithops_cfg = _get_provider_config(state, provider_name, apply_patches=True)
 
+    from wable.core.runtime import ensure_runtime_deployed
+    if not ensure_runtime_deployed(lithops_cfg):
+        console.print("[red]Runtime not deployed. Run 'wable deploy' first to deploy the runtime.[/red]")
+        raise typer.Exit(1)
+
     chunks: list[bytes] | None = None
     chunk_keys: list[str] | None = None
     nosplit_data: bytes | None = None
@@ -439,8 +444,8 @@ def clean(
         lithops_cfg = provider.lithops_config(state)
 
         try:
-            deleted_count = provider.cleanup_jobs(lithops_cfg)
-            console.print(f"[green]Done.[/green] Removed {deleted_count} worker jobs.")
+            provider.cleanup_jobs(lithops_cfg)
+            console.print("[green]Done.[/green]")
         except Exception as exc:
             raise typer.Exit(f"Worker cleanup failed: {exc}")
         return

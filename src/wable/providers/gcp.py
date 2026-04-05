@@ -113,33 +113,28 @@ class GCPProvider(Provider):
         self._clean_bucket_data(state)
 
     def cleanup_jobs(self, lithops_config: dict) -> int:
-        """Clean up Lithops Cloud Run services and clear runtime metadata cache."""
-        from google.cloud import run_v2
+        """Clean up Lithops Cloud Run services and clear runtime metadata."""
+        from lithops import FunctionExecutor
+        from lithops.version import __version__
 
-        project_id = lithops_config['gcp']['project_name']
-        region = lithops_config['gcp']['region']
+        try:
+            fexec = FunctionExecutor(config=lithops_config)
+            runtime_name = lithops_config.get('gcp_cloudrun', {}).get('runtime')
+            memory = lithops_config.get('gcp_cloudrun', {}).get('runtime_memory', 512)
+            if runtime_name:
+                fexec.compute_handler.delete_runtime(runtime_name, memory, __version__)
+                runtime_key = fexec.compute_handler.get_runtime_key(runtime_name, memory, __version__)
+                fexec.internal_storage.delete_runtime_meta(runtime_key)
+        except Exception:
+            pass
 
-        client = run_v2.ServicesClient()
-        parent = f"projects/{project_id}/locations/{region}"
-
-        deleted_count = 0
-        for service in client.list_services(request={"parent": parent}):
-            service_name = service.name.split("/")[-1]
-            if "lithops-worker-" in service_name:
-                try:
-                    client.delete_service(name=service.name)
-                    deleted_count += 1
-                except Exception:
-                    pass
-
-        # Clear cached metadata
         import os
         import shutil
-        cache_dir = os.path.expanduser("~/.lithops/cache/lithops.runtimes")
+        cache_dir = os.path.expanduser("~/.lithops/cache")
         if os.path.exists(cache_dir):
             shutil.rmtree(cache_dir)
 
-        return deleted_count
+        return 0
 
     def _clean_bucket_data(self, state: dict) -> None:
         """Clean all data from GCS bucket."""
@@ -159,6 +154,7 @@ class GCPProvider(Provider):
     def lithops_config(self, state: dict) -> dict:
         """Generate Lithops configuration from template."""
         import yaml
+        from wable.config import read_lithops_config
         
         config_dir = get_package_dir("config")
         config_file = config_dir / "lithops-gcp.yaml"
@@ -172,7 +168,6 @@ class GCPProvider(Provider):
         with open(config_file, 'r') as f:
             config_content = f.read()
         
-        # Substitute environment variables
         template = Template(config_content)
         
         rendered = template.safe_substitute({
@@ -184,7 +179,21 @@ class GCPProvider(Provider):
             'DOCKER_SERVER': f"{state['region']}-docker.pkg.dev",
         })
         
-        return yaml.safe_load(rendered)
+        base_config = yaml.safe_load(rendered)
+
+        user_config = read_lithops_config()
+        if user_config:
+            self._deep_update(base_config, user_config)
+
+        return base_config
+
+    @staticmethod
+    def _deep_update(base: dict, overrides: dict) -> None:
+        for key, value in overrides.items():
+            if key in base and isinstance(base[key], dict) and isinstance(value, dict):
+                base[key].update(value)
+            else:
+                base[key] = value
 
     def apply_patches(self) -> None:
         from wable.core.patches import patch_image_name_format

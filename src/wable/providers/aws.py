@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from string import Template
+from wable.config import read_lithops_config
 
 from rich.console import Console
 
@@ -45,8 +46,6 @@ class AWSProvider(Provider):
             "region": outputs["region"],
             "bucket_name": outputs["bucket_name"],
             "execution_role_arn": outputs["execution_role_arn"],
-            "access_key_id": outputs["access_key_id"],
-            "secret_access_key": outputs["secret_access_key"],
             "credentials_path": str(creds_path),
         }
 
@@ -87,36 +86,28 @@ class AWSProvider(Provider):
         self._clean_bucket_data(state)
 
     def cleanup_jobs(self, lithops_config: dict) -> int:
-        """Clean up Lithops Lambda functions and clear runtime metadata cache."""
+        """Clean up Lithops Lambda functions and clear runtime metadata."""
         from lithops import FunctionExecutor
+        from lithops.version import __version__
 
-        deleted_count = 0
         try:
             fexec = FunctionExecutor(config=lithops_config)
-            # List and delete Lambda functions created by Lithops
-            import boto3
-            lambda_client = boto3.client('lambda', region_name=lithops_config['aws']['region'])
-            
-            prefix = "lithops-worker-"
-            response = lambda_client.list_functions()
-            for function in response.get('Functions', []):
-                if function['FunctionName'].startswith(prefix):
-                    try:
-                        lambda_client.delete_function(FunctionName=function['FunctionName'])
-                        deleted_count += 1
-                    except Exception:
-                        pass
+            runtime_name = lithops_config.get('aws_lambda', {}).get('runtime')
+            memory = lithops_config.get('aws_lambda', {}).get('runtime_memory', 512)
+            if runtime_name:
+                fexec.compute_handler.delete_runtime(runtime_name, memory, __version__)
+                runtime_key = fexec.compute_handler.get_runtime_key(runtime_name, memory, __version__)
+                fexec.internal_storage.delete_runtime_meta(runtime_key)
         except Exception:
             pass
 
-        # Clear cached metadata
         import os
         import shutil
-        cache_dir = os.path.expanduser("~/.lithops/cache/lithops.runtimes")
+        cache_dir = os.path.expanduser("~/.lithops/cache")
         if os.path.exists(cache_dir):
             shutil.rmtree(cache_dir)
 
-        return deleted_count
+        return 0
 
     def _clean_bucket_data(self, state: dict) -> None:
         """Clean all data from S3 bucket."""
@@ -135,8 +126,57 @@ class AWSProvider(Provider):
         except Exception:
             pass
 
+    def _apply_ecr_lifecycle_policy(self, state: dict) -> None:
+        """Apply lifecycle policy to ECR repository if not already present."""
+        import boto3
+        
+        ecr = boto3.client('ecr', region_name=state['region'])
+        repo_name = state.get('ecr_repository_name', 'wable')
+        
+        try:
+            # Check if repository exists
+            ecr.describe_repositories(repositoryNames=[repo_name])
+        except ecr.exceptions.RepositoryNotFoundException:
+            return
+        except Exception:
+            return
+        
+        try:
+            # Get current lifecycle policy
+            ecr.get_lifecycle_policy(repositoryName=repo_name)
+            return
+        except ecr.exceptions.LifecyclePolicyNotFoundException:
+            pass
+        except Exception:
+            return
+        
+        try:
+            lifecycle_policy = {
+                "rules": [
+                    {
+                        "rulePriority": 1,
+                        "description": "Keep last 2 images to minimize storage costs",
+                        "selection": {
+                            "tagStatus": "any",
+                            "countType": "imageCountMoreThan",
+                            "countNumber": 2
+                        },
+                        "action": {
+                            "type": "expire"
+                        }
+                    }
+                ]
+            }
+            ecr.put_lifecycle_policy(
+                repositoryName=repo_name,
+                lifecyclePolicyText=json.dumps(lifecycle_policy)
+            )
+        except Exception:
+            pass
+
     def lithops_config(self, state: dict) -> dict:
         import yaml
+        from ..config import WABLE_DIR
 
         config_dir = get_package_dir("config")
         config_file = config_dir / "lithops-aws.yaml"
@@ -147,20 +187,37 @@ class AWSProvider(Provider):
                 "This should be packaged with the wable installation."
             )
 
+        creds_path = WABLE_DIR / "aws_credentials.json"
+        creds = json.loads(creds_path.read_text())
+
         with open(config_file, 'r') as f:
             config_content = f.read()
 
         template = Template(config_content)
 
         rendered = template.safe_substitute({
-            'ACCESS_KEY_ID': state.get('access_key_id', ''),
-            'SECRET_ACCESS_KEY': state.get('secret_access_key', ''),
+            'ACCESS_KEY_ID': creds['access_key_id'],
+            'SECRET_ACCESS_KEY': creds['secret_access_key'],
             'REGION': state['region'],
             'EXECUTION_ROLE_ARN': state.get('execution_role_arn', ''),
             'BUCKET_NAME': state['bucket_name'],
         })
 
-        return yaml.safe_load(rendered)
+        base_config = yaml.safe_load(rendered)
+
+        user_config = read_lithops_config()
+        if user_config:
+            self._deep_update(base_config, user_config)
+
+        return base_config
+
+    @staticmethod
+    def _deep_update(base: dict, overrides: dict) -> None:
+        for key, value in overrides.items():
+            if key in base and isinstance(base[key], dict) and isinstance(value, dict):
+                base[key].update(value)
+            else:
+                base[key] = value
 
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from lithops import FunctionExecutor
@@ -177,6 +234,8 @@ class AWSProvider(Provider):
         original_cwd = os.getcwd()
         try:
             shutil.copy2(dockerfile, os.path.join(build_dir, dockerfile.name))
+            shutil.copy2(docker_dir / "lithops_lambda.zip", os.path.join(build_dir, "lithops_lambda.zip"))
+            shutil.copy2(docker_dir / "tools.sh", os.path.join(build_dir, "tools.sh"))
             os.chdir(build_dir)
 
             fexec = FunctionExecutor(config=lithops_cfg)
@@ -203,6 +262,9 @@ class AWSProvider(Provider):
             else:
                 # Fallback: use runtime name directly
                 state['ecr_repository_name'] = RUNTIME_NAME
+
+            # Apply lifecycle policy to ECR repository if not present
+            self._apply_ecr_lifecycle_policy(state)
         finally:
             os.chdir(original_cwd)
             shutil.rmtree(build_dir, ignore_errors=True)
