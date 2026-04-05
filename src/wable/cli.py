@@ -588,6 +588,9 @@ def clean(
         try:
             deleted = provider.cleanup_jobs(lithops_cfg)
             if deleted > 0:
+                if "service_name" in state:
+                    del state["service_name"]
+                    save_state(state, provider_name)
                 console.print(f"[green]Done.[/green] Deleted {deleted} service(s).")
             else:
                 console.print("[yellow]No wable runtime services found.[/yellow]")
