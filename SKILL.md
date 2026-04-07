@@ -5,6 +5,8 @@ description: Serverless parallel execution. Split input files and run commands a
 
 # Wable - Run Command in Parallel
 
+**WARNING: This tool can cost money. Always confirm with user before using. Notify user via Telegram/WhatsApp before and after execution.**
+
 Split input files and fan out execution across hundreds of cloud workers.
 
 ## Usage
