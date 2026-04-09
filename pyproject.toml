@@ -38,6 +38,6 @@ packages = ["src/wable"]
 sources = ["src"]
 
 [tool.hatch.build.targets.wheel.shared-data]
-"terraform" = "wable/terraform"
-"docker" = "wable/docker"
-"config" = "wable/config"
+"terraform" = "terraform"
+"docker" = "docker"
+"config" = "config"

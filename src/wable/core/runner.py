@@ -63,12 +63,23 @@ def run_command(
 
     if chunks is not None:
         iterdata = [
-            {"args": WorkerArgs(cmd_template=cmd, chunk_data=c, nosplit_data=nosplit_data)}
+            {
+                "args": WorkerArgs(
+                    cmd_template=cmd, chunk_data=c, nosplit_data=nosplit_data
+                )
+            }
             for c in chunks
         ]
     elif chunk_keys is not None:
         iterdata = [
-            {"args": WorkerArgs(cmd_template=cmd, bucket_name=bucket_name, chunk_key=k, nosplit_data=nosplit_data)}
+            {
+                "args": WorkerArgs(
+                    cmd_template=cmd,
+                    bucket_name=bucket_name,
+                    chunk_key=k,
+                    nosplit_data=nosplit_data,
+                )
+            }
             for k in chunk_keys
         ]
     else:
