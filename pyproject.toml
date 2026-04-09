@@ -33,11 +33,3 @@ wable = "wable.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wable"]
-
-[tool.hatch.build]
-sources = ["src"]
-
-[tool.hatch.build.targets.wheel.shared-data]
-"terraform" = "terraform"
-"docker" = "docker"
-"config" = "config"
