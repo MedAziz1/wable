@@ -119,6 +119,8 @@ def main(
     verbose: bool = typer.Option(
         False, "--verbose", "-v", help="Enable debug logging (Lithops and wable)"
     ),
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     ctx: typer.Context = typer.Context,
 ):
     """Wable - Parallel cloud command runner"""
@@ -132,7 +134,18 @@ def main(
     if version:
         typer.echo(f"wable {__version__}")
         raise typer.Exit()
-    elif ctx.invoked_subcommand is None:
+
+    if gcp and aws:
+        raise typer.BadParameter("Cannot specify both --gcp and --aws")
+
+    if gcp:
+        ctx.meta["provider"] = ProviderType.GCP
+    elif aws:
+        ctx.meta["provider"] = ProviderType.AWS
+    else:
+        ctx.meta["provider"] = None
+
+    if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
 
 
@@ -170,8 +183,10 @@ def config(
     ),
     show: bool = typer.Option(False, "--show", help="Show current configuration"),
     provider: Annotated[
-        ProviderType, typer.Option("--provider", help="Cloud provider")
-    ] = ...,
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
+    ctx: typer.Context = typer.Context,
 ):
     """Configure Lithops runtime settings."""
     from wable.config import (
@@ -180,6 +195,9 @@ def config(
         read_lithops_config,
     )
 
+    provider = provider or ctx.meta.get("provider")
+    if not provider:
+        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
     provider_name = provider.value
     backend_key = _BACKEND_CONFIG_KEYS[provider_name]
 
@@ -290,10 +308,16 @@ def init(
         "", "--bucket", "-b", help="Bucket name (auto-generated if not specified)"
     ),
     provider: Annotated[
-        ProviderType, typer.Option("--provider", help="Cloud provider")
-    ] = ...,
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
+    ctx: typer.Context = typer.Context,
 ) -> dict:
     """Provision cloud resources and configure Lithops."""
+    provider = provider or ctx.meta.get("provider")
+    if not provider:
+        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+
     if not bucket:
         bucket = f"wable-{uuid.uuid4().hex[:8]}"
 
@@ -329,10 +353,16 @@ def init(
 @app.command()
 def build(
     provider: Annotated[
-        ProviderType, typer.Option("--provider", help="Cloud provider")
-    ] = ...,
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
+    ctx: typer.Context = typer.Context,
 ):
     """Build and push the container runtime image to the registry."""
+    provider = provider or ctx.meta.get("provider")
+    if not provider:
+        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+
     from python_on_whales import docker as docker_client
     import subprocess
 
@@ -414,13 +444,18 @@ def build(
 @app.command()
 def deploy(
     provider: Annotated[
-        ProviderType, typer.Option("--provider", help="Cloud provider")
-    ] = ...,
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
     force: bool = typer.Option(
         False, "--force", "-f", help="Force redeploy even if runtime exists"
     ),
+    ctx: typer.Context = typer.Context,
 ):
     """Deploy the Lithops runtime to the cloud."""
+    provider = provider or ctx.meta.get("provider")
+    if not provider:
+        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
     provider_name = provider.value
     state = _load_state_required(provider_name)
 
@@ -470,8 +505,10 @@ def run(
         False, "--no-cleanup", help="Do NOT clean bucket data after scan completes"
     ),
     provider: Annotated[
-        ProviderType, typer.Option("--provider", help="Cloud provider")
-    ] = ...,
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
+    ctx: typer.Context = typer.Context,
 ):
     """Execute a command across parallel cloud workers.
 
@@ -480,6 +517,9 @@ def run(
     """
     INLINE_THRESHOLD = 5 * 1024 * 1024
 
+    provider = provider or ctx.meta.get("provider")
+    if not provider:
+        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
     provider_name = provider.value
 
     if no_split and not input_file:
@@ -568,8 +608,9 @@ def run(
 @app.command()
 def clean(
     provider: Annotated[
-        ProviderType, typer.Option("--provider", help="Cloud provider")
-    ] = ...,
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
     deployments: bool = typer.Option(
         False,
         "--deployments",
@@ -580,8 +621,12 @@ def clean(
         "--data",
         help="Clean ALL data from AWS S3 or GCP bucket (chunks, metadata, results).",
     ),
+    ctx: typer.Context = typer.Context,
 ):
     """Destroy provisioned cloud resources. Use --deployments to only remove Lithops worker services. Use --data to clean the storage bucket."""
+    provider = provider or ctx.meta.get("provider")
+    if not provider:
+        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
     provider_name = provider.value
     state = _load_state_required(provider_name)
     provider = _load_provider(provider_name)
@@ -636,10 +681,15 @@ def clean(
 @app.command()
 def status(
     provider: Annotated[
-        ProviderType, typer.Option("--provider", help="Cloud provider")
-    ] = ...,
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
+    ctx: typer.Context = typer.Context,
 ):
     """Check the status of the deployed runtime."""
+    provider = provider or ctx.meta.get("provider")
+    if not provider:
+        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
     provider_name = provider.value
     state = _load_state_required(provider_name)
     _, lithops_cfg = _get_provider_config(state, provider_name)
