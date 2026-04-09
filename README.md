@@ -111,7 +111,7 @@ gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudb
 ### Performance Tuning
 
 **Default settings:**
-- GCP Cloud Run: 512 MB memory, 800 workers, 900s timeout
+- GCP Cloud Run: 0.5 CPU, 512 MB memory, 800 workers, 900s timeout
 - AWS Lambda: 512 MB memory, 1000 workers, 900s timeout
 
 AWS Lambda has a maximum timeout of 15 minutes (900s). GCP Cloud Run supports timeouts up to 1 hour.
@@ -119,21 +119,51 @@ AWS Lambda has a maximum timeout of 15 minutes (900s). GCP Cloud Run supports ti
 **Note:** `max_workers` limits the number of concurrent workers, not the total workers created. For large workloads, Lithops may create more instances over time, but never more than this limit simultaneously.
 
 ```bash
-wable config --provider gcp --memory 1024 --workers 100 --timeout 1800  # Adjust settings
-wable config --provider gcp --reset                                     # Restore defaults
+wable config --gcp --memory 1024 --workers 100 --timeout 1800  # Adjust settings
+wable config --gcp --reset                                     # Restore defaults
 ```
 
 **Note:** When config is changed (memory, workers, timeout), you only need to redeploy:
 ```bash
-wable clean --provider gcp --deployments
-wable deploy --provider gcp
+wable clean --gcp --deployments
+wable deploy --gcp
 ```
 
 For changes to the Dockerfile or tools script, rebuild the image first:
 ```bash
-wable build --provider gcp
-wable clean --provider gcp --deployments
-wable deploy --provider gcp
+wable build --gcp
+wable clean --gcp --deployments
+wable deploy --gcp
+```
+
+### GCP Cloud Run CPU and Memory
+
+GCP Cloud Run enforces strict CPU/memory combinations. You must match the memory to the CPU allocation:
+
+| CPU | Minimum Memory | Maximum Memory | Free Tier Impact |
+|-----|---------------|---------------|-----------------|
+| 0.25 | 128 MiB | 512 MiB | 2x compute time |
+| 0.5 | 256 MiB | 1 GiB | 1x compute time |
+| 1 | 512 MiB | 2 GiB | 2x compute time |
+| 2 | 1 GiB | 4 GiB | 4x compute time |
+
+**Examples:**
+```bash
+# Light workload (default: 0.5 CPU, 512 MB)
+wable config --gcp --memory 512
+
+# Medium workload requiring more memory (e.g., dirb, zaproxy)
+wable config --gcp --cpu 0.5 --memory 1024
+
+# Heavy workload requiring even more memory
+wable config --gcp --cpu 1 --memory 2048
+```
+
+After changing CPU, you must rebuild and redeploy:
+```bash
+wable build --gcp
+wable clean --gcp --deployments
+wable deploy --gcp
 ```
 
 ### Custom Dockerfile
@@ -141,11 +171,11 @@ wable deploy --provider gcp
 You can provide your own Dockerfile or just customize the tools script:
 
 ```bash
-wable config --provider gcp --dockerfile ./MyDockerfile
-wable config --provider gcp --reset-dockerfile  # Revert to default
-wable config --provider gcp --tools-script ./my-tools.sh
-wable config --provider gcp --reset-tools-script  # Revert to default
-wable config --provider gcp --show              # See which Dockerfile is active
+wable config --gcp --dockerfile ./MyDockerfile
+wable config --gcp --reset-dockerfile  # Revert to default
+wable config --gcp --tools-script ./my-tools.sh
+wable config --gcp --reset-tools-script  # Revert to default
+wable config --gcp --show              # See which Dockerfile is active
 ```
 
 **Dockerfile priority:**
@@ -162,10 +192,10 @@ Custom Dockerfiles are validated for required Lithops components (lithops, gunic
 ### GCP
 
 ```bash
-wable init --provider gcp --id my-gcp-project-id
-wable build --provider gcp
-wable deploy --provider gcp
-wable status --provider gcp
+wable init --gcp --id my-gcp-project-id
+wable build --gcp
+wable deploy --gcp
+wable status --gcp
 ```
 
 Options:
@@ -175,10 +205,10 @@ Options:
 ### AWS
 
 ```bash
-wable init --provider aws --id my-aws-account-id
-wable build --provider aws
-wable deploy --provider aws
-wable status --provider aws
+wable init --aws --id my-aws-account-id
+wable build --aws
+wable deploy --aws
+wable status --aws
 ```
 
 Options:
@@ -216,16 +246,16 @@ Options:
 
 **After changing the Dockerfile:**
 ```bash
-wable build --provider gcp
-wable clean --provider gcp --deployments
-wable deploy --provider gcp
+wable build --gcp
+wable clean --gcp --deployments
+wable deploy --gcp
 ```
 
 **Tune performance:**
 ```bash
-wable config --provider gcp --memory 512 --workers 200 --timeout 1800
-wable clean --provider gcp --deployments
-wable deploy --provider gcp
+wable config --gcp --memory 512 --workers 200 --timeout 1800
+wable clean --gcp --deployments
+wable deploy --gcp
 ```
 
 ---
@@ -234,17 +264,17 @@ wable deploy --provider gcp
 
 **Directory brute-force:**
 ```bash
-wable run --provider gcp -c "ffuf -u https://example.com/FUZZ -w {INPUT}" -i wordlist.txt -s 500
+wable run --gcp -c "ffuf -u https://example.com/FUZZ -w {INPUT}" -i wordlist.txt -s 500
 ```
 
 **Vulnerability scanning:**
 ```bash
-wable run --provider gcp -c "nuclei -u {INPUT} -silent" -i urls.txt -o findings.txt
+wable run --gcp -c "nuclei -u {INPUT} -silent" -i urls.txt -o findings.txt
 ```
 
 **HTTP probing:**
 ```bash
-wable run --provider gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
+wable run --gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
 ```
 
 `{INPUT}` is replaced with the path to a temp file containing that worker's chunk. Use `-s` to control how many lines each worker gets (default: 100).
@@ -256,12 +286,12 @@ wable run --provider gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o ali
 
 **Example with 1 URL per worker:**
 ```bash
-wable run --provider gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 1 -o alive.txt
+wable run --gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 1 -o alive.txt
 ```
 
 **Broadcast mode (no splitting):**
 ```bash
-wable run --provider gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com -resp -silent" --no-split resolvers.txt -w 50
+wable run --gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com -resp -silent" --no-split resolvers.txt -w 50
 ```
 
 `--no-split` broadcasts a file to all workers without splitting (e.g., resolvers). Use `{NOSPLIT}` in the command to reference the full file. Requires `-w` to set the number of workers.
@@ -271,9 +301,9 @@ wable run --provider gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d exa
 ## Cleanup
 
 ```bash
-wable clean --provider gcp --deployments  # Remove Lithops deployments only
-wable clean --provider aws --data          # Clean ALL data from storage (chunks, metadata, results)
-wable clean --provider aws                 # Destroy all cloud resources
+wable clean --gcp --deployments  # Remove Lithops deployments only
+wable clean --aws --data          # Clean ALL data from storage (chunks, metadata, results)
+wable clean --aws                 # Destroy all cloud resources
 ```
 
 ---
