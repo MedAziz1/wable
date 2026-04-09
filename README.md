@@ -111,8 +111,13 @@ gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudb
 ### Performance Tuning
 
 **Default settings:**
-- GCP Cloud Run: 0.5 CPU, 512 MB memory, 800 workers, 900s timeout
+- GCP Cloud Run: 0.5 CPU, 512 MB memory, 400 workers, 900s timeout
 - AWS Lambda: 512 MB memory, 1000 workers, 900s timeout
+
+**Note:** GCP Cloud Run has concurrent request limits that vary by CPU allocation:
+- 0.25 CPU: max 80 concurrent requests per instance, ~400 max workers recommended
+- 0.5 CPU: max 80 concurrent requests per instance, ~400 max workers recommended
+- 1+ CPU: higher limits possible
 
 AWS Lambda has a maximum timeout of 15 minutes (900s). GCP Cloud Run supports timeouts up to 1 hour.
 

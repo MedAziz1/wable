@@ -3,7 +3,7 @@ gcp:
   project_name: ${PROJECT_ID}
   region: ${REGION}
 gcp_cloudrun:
-  max_workers: 800
+  max_workers: 400
   runtime_memory: 512
   runtime_cpu: 0.5
   runtime_timeout: 900
