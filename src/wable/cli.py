@@ -92,7 +92,8 @@ def _deploy_runtime(
     """Deploy the Lithops runtime and update state with service name."""
     from wable.core.runtime import deploy_runtime
 
-    status, service_name = deploy_runtime(lithops_cfg, force=force)
+    with console.status(f"[bold cyan]Deploying runtime to {provider_name}..."):
+        status, service_name = deploy_runtime(lithops_cfg, force=force)
 
     if status == DeployStatus.FAILED:
         raise typer.Exit("Runtime deployment failed.")
@@ -152,6 +153,9 @@ def main(
 @app.command()
 def config(
     memory: int = typer.Option(None, "--memory", help="Runtime memory per worker (MB)"),
+    cpu: float = typer.Option(
+        None, "--cpu", help="Runtime CPU per worker (0.25-8, GCP Cloud Run)"
+    ),
     timeout: int = typer.Option(
         None, "--timeout", help="Runtime timeout per execution (seconds)"
     ),
@@ -262,6 +266,10 @@ def config(
         cfg.setdefault(backend_key, {})["runtime_memory"] = memory
         changes.append(f"memory: {memory}MB")
 
+    if cpu is not None:
+        cfg.setdefault(backend_key, {})["runtime_cpu"] = cpu
+        changes.append(f"cpu: {cpu}")
+
     if timeout is not None:
         cfg.setdefault(backend_key, {})["runtime_timeout"] = timeout
         changes.append(f"timeout: {timeout}s")
@@ -332,7 +340,8 @@ def init(
     provider = _load_provider(provider_name)
 
     try:
-        state = provider.init(project_id=id, region=region, bucket_name=bucket)
+        with console.status(f"[bold cyan]Provisioning {provider_name} resources..."):
+            state = provider.init(project_id=id, region=region, bucket_name=bucket)
     except Exception as exc:
         raise typer.Exit(f"Terraform provisioning failed: {exc}")
 
@@ -416,7 +425,10 @@ def build(
         console.print("  tools      : default (bundled)")
 
     try:
-        image_url = provider.build_image(state, docker_dir=docker_dir)
+        with console.status(
+            f"[bold cyan]Building runtime image for {provider_name}..."
+        ):
+            image_url = provider.build_image(state, docker_dir=docker_dir)
     except NotImplementedError as exc:
         raise typer.Exit(str(exc))
     except Exception:
@@ -424,10 +436,10 @@ def build(
         raise typer.Exit(1)
 
     console.print(f"  image   : [cyan]{image_url}[/cyan]")
-    console.print("[bold]Pushing image...[/bold]")
 
     try:
-        provider.push_image(state)
+        with console.status(f"[bold cyan]Pushing image to registry..."):
+            provider.push_image(state)
     except Exception:
         console.print_exception()
         raise typer.Exit(1)
@@ -639,7 +651,10 @@ def clean(
         lithops_cfg = provider.lithops_config(state)
 
         try:
-            deleted = provider.cleanup_jobs(lithops_cfg)
+            with console.status(
+                f"[bold cyan]Cleaning up {provider_name} worker jobs..."
+            ):
+                deleted = provider.cleanup_jobs(lithops_cfg)
             if deleted > 0:
                 if "service_name" in state:
                     del state["service_name"]
@@ -656,7 +671,8 @@ def clean(
             f"[bold]Cleaning storage bucket data[/bold] (provider=[cyan]{provider_name}[/cyan])"
         )
         try:
-            provider.clean_data(state)
+            with console.status(f"[bold cyan]Cleaning storage bucket data..."):
+                provider.clean_data(state)
             console.print(
                 "[green]Done.[/green] All bucket data cleaned (chunks, metadata, results)."
             )
@@ -670,7 +686,8 @@ def clean(
     )
 
     try:
-        provider.clean(state)
+        with console.status(f"[bold cyan]Destroying {provider_name} resources..."):
+            provider.clean(state)
     except Exception as exc:
         raise typer.Exit(f"Terraform destroy failed: {exc}")
 
