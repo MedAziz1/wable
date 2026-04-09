@@ -63,6 +63,29 @@ def _load_provider(name: str) -> object:
     return getattr(module, class_name)()
 
 
+def _resolve_provider(
+    provider: Annotated[
+        ProviderType | None,
+        typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
+    ] = None,
+    gcp_flag: bool = False,
+    aws_flag: bool = False,
+    ctx: typer.Context | None = None,
+) -> ProviderType:
+    """Resolve provider from explicit flag, --provider option, or context."""
+    if gcp_flag and aws_flag:
+        raise typer.BadParameter("Cannot specify both --gcp and --aws")
+    if gcp_flag:
+        return ProviderType.GCP
+    if aws_flag:
+        return ProviderType.AWS
+    if provider:
+        return provider
+    if ctx and ctx.meta.get("provider"):
+        return ctx.meta["provider"]
+    raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+
+
 def _load_state_required(provider_name: str) -> dict:
     """Load state for a provider or exit with helpful error message."""
     try:
@@ -186,6 +209,8 @@ def config(
         False, "--reset-tools-script", help="Revert to the default bundled tools"
     ),
     show: bool = typer.Option(False, "--show", help="Show current configuration"),
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     provider: Annotated[
         ProviderType | None,
         typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
@@ -199,9 +224,7 @@ def config(
         read_lithops_config,
     )
 
-    provider = provider or ctx.meta.get("provider")
-    if not provider:
-        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+    provider = _resolve_provider(provider, gcp, aws, ctx)
     provider_name = provider.value
     backend_key = _BACKEND_CONFIG_KEYS[provider_name]
 
@@ -315,6 +338,8 @@ def init(
     bucket: str = typer.Option(
         "", "--bucket", "-b", help="Bucket name (auto-generated if not specified)"
     ),
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     provider: Annotated[
         ProviderType | None,
         typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
@@ -322,9 +347,7 @@ def init(
     ctx: typer.Context = typer.Context,
 ) -> dict:
     """Provision cloud resources and configure Lithops."""
-    provider = provider or ctx.meta.get("provider")
-    if not provider:
-        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+    provider = _resolve_provider(provider, gcp, aws, ctx)
 
     if not bucket:
         bucket = f"wable-{uuid.uuid4().hex[:8]}"
@@ -361,6 +384,8 @@ def init(
 
 @app.command()
 def build(
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     provider: Annotated[
         ProviderType | None,
         typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
@@ -368,9 +393,7 @@ def build(
     ctx: typer.Context = typer.Context,
 ):
     """Build and push the container runtime image to the registry."""
-    provider = provider or ctx.meta.get("provider")
-    if not provider:
-        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+    provider = _resolve_provider(provider, gcp, aws, ctx)
 
     from python_on_whales import docker as docker_client
     import subprocess
@@ -455,6 +478,8 @@ def build(
 
 @app.command()
 def deploy(
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     provider: Annotated[
         ProviderType | None,
         typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
@@ -465,9 +490,7 @@ def deploy(
     ctx: typer.Context = typer.Context,
 ):
     """Deploy the Lithops runtime to the cloud."""
-    provider = provider or ctx.meta.get("provider")
-    if not provider:
-        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+    provider = _resolve_provider(provider, gcp, aws, ctx)
     provider_name = provider.value
     state = _load_state_required(provider_name)
 
@@ -516,6 +539,8 @@ def run(
     no_cleanup: bool = typer.Option(
         False, "--no-cleanup", help="Do NOT clean bucket data after scan completes"
     ),
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     provider: Annotated[
         ProviderType | None,
         typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
@@ -529,9 +554,7 @@ def run(
     """
     INLINE_THRESHOLD = 5 * 1024 * 1024
 
-    provider = provider or ctx.meta.get("provider")
-    if not provider:
-        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+    provider = _resolve_provider(provider, gcp, aws, ctx)
     provider_name = provider.value
 
     if no_split and not input_file:
@@ -619,6 +642,8 @@ def run(
 
 @app.command()
 def clean(
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     provider: Annotated[
         ProviderType | None,
         typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
@@ -636,9 +661,7 @@ def clean(
     ctx: typer.Context = typer.Context,
 ):
     """Destroy provisioned cloud resources. Use --deployments to only remove Lithops worker services. Use --data to clean the storage bucket."""
-    provider = provider or ctx.meta.get("provider")
-    if not provider:
-        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+    provider = _resolve_provider(provider, gcp, aws, ctx)
     provider_name = provider.value
     state = _load_state_required(provider_name)
     provider = _load_provider(provider_name)
@@ -697,6 +720,8 @@ def clean(
 
 @app.command()
 def status(
+    gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
+    aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
     provider: Annotated[
         ProviderType | None,
         typer.Option("--provider", help="Cloud provider (defaults to --gcp or --aws)"),
@@ -704,9 +729,7 @@ def status(
     ctx: typer.Context = typer.Context,
 ):
     """Check the status of the deployed runtime."""
-    provider = provider or ctx.meta.get("provider")
-    if not provider:
-        raise typer.BadParameter("Specify --gcp, --aws, or --provider")
+    provider = _resolve_provider(provider, gcp, aws, ctx)
     provider_name = provider.value
     state = _load_state_required(provider_name)
     _, lithops_cfg = _get_provider_config(state, provider_name)
