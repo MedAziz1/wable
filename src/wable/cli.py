@@ -732,9 +732,7 @@ def status(
     provider = _resolve_provider(provider, gcp, aws, ctx)
     provider_name = provider.value
     state = _load_state_required(provider_name)
-    _, lithops_cfg = _get_provider_config(state, provider_name)
-
-    from wable.core.runtime import check_runtime_exists
+    provider_obj, lithops_cfg = _get_provider_config(state, provider_name)
 
     console.print(
         f"[bold]Runtime status[/bold] (provider=[cyan]{provider_name}[/cyan])"
@@ -748,7 +746,7 @@ def status(
         return
 
     console.print(f"  image   : [green]{state['runtime_image']}[/green]")
-    if check_runtime_exists(lithops_cfg):
+    if provider_obj.check_runtime_exists(state, lithops_cfg):
         console.print("  runtime : [green]Deployed and active[/green]")
     else:
         console.print("  runtime : [red]Not deployed[/red]")

@@ -44,3 +44,8 @@ class Provider(ABC):
         Override in providers that use Lithops for job execution.
         """
         return 0
+
+    def check_runtime_exists(self, state: dict, config: dict) -> bool:
+        """Check if runtime is deployed. Override for providers with custom deployment."""
+        from wable.core.runtime import check_runtime_exists
+        return check_runtime_exists(config)

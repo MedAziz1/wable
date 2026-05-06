@@ -301,6 +301,16 @@ class GCPProvider(Provider):
         image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
         docker.push(image_url)
 
+    def check_runtime_exists(self, state: dict, config: dict) -> bool:
+        """Check if Cloud Run service exists using our runtime image."""
+        from wable.core.cloudrun_utils import check_service_exists_by_image
+
+        return check_service_exists_by_image(
+            state["project_id"],
+            state["region"],
+            IMAGE_NAME
+        )
+
 
 def _tf(args: list, cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
