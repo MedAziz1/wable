@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "wable"
 version = "0.1.0"
 description = "Serverless downpour for pentesting at scale"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 dependencies = [
     "typer>=0.9",
     "lithops==3.6.4",  # Pinned for patch compatibility
