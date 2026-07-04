@@ -319,9 +319,6 @@ class AWSProvider(Provider):
 
         return RUNTIME_NAME
 
-    def push_image(self, state: dict) -> None:
-        pass
-
 
 def _tf(args: list, cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -329,6 +326,10 @@ def _tf(args: list, cwd: Path) -> subprocess.CompletedProcess:
         cwd=cwd,
         check=True,
     )
+
+
+def _run(args: list, capture_output: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(args, check=True, capture_output=capture_output, text=True)
 
 
 def _tf_outputs(cwd: Path) -> dict:

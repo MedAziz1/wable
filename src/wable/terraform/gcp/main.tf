@@ -29,6 +29,10 @@ resource "google_storage_bucket" "wable" {
   }
 }
 
+locals {
+  service_account_email = "wable-runner@${var.project_id}.iam.gserviceaccount.com"
+}
+
 resource "google_service_account" "wable" {
   account_id   = "wable-runner"
   display_name = "Wable Runner"
@@ -37,31 +41,31 @@ resource "google_service_account" "wable" {
 resource "google_project_iam_member" "functions_developer" {
   project = var.project_id
   role    = "roles/cloudfunctions.developer"
-  member  = "serviceAccount:${google_service_account.wable.email}"
+  member  = "serviceAccount:${local.service_account_email}"
 }
 
 resource "google_project_iam_member" "storage_admin" {
   project = var.project_id
   role    = "roles/storage.admin"
-  member  = "serviceAccount:${google_service_account.wable.email}"
+  member  = "serviceAccount:${local.service_account_email}"
 }
 
 resource "google_project_iam_member" "sa_user" {
   project = var.project_id
   role    = "roles/iam.serviceAccountUser"
-  member  = "serviceAccount:${google_service_account.wable.email}"
+  member  = "serviceAccount:${local.service_account_email}"
 }
 
 resource "google_project_iam_member" "run_admin" {
   project = var.project_id
   role    = "roles/run.admin"
-  member  = "serviceAccount:${google_service_account.wable.email}"
+  member  = "serviceAccount:${local.service_account_email}"
 }
 
 resource "google_project_iam_member" "artifact_registry_writer" {
   project = var.project_id
   role    = "roles/artifactregistry.writer"
-  member  = "serviceAccount:${google_service_account.wable.email}"
+  member  = "serviceAccount:${local.service_account_email}"
 }
 
 resource "google_artifact_registry_repository" "wable" {

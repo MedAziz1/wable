@@ -1,16 +1,18 @@
 import json
+import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from string import Template
-from google.cloud import run_v2
 from google.cloud import iam_admin_v1
-from google.api_core import exceptions
+
+from rich.console import Console
 
 from .base import Provider
 from ..core.utils import get_package_dir
 
-IMAGE_NAME = "wable-runtime"
-IMAGE_TAG = "latest"
+RUNTIME_NAME = "wable-runtime:latest"
 OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
 
@@ -85,42 +87,46 @@ class GCPProvider(Provider):
 
         logger = logging.getLogger(__name__)
 
+        # Clean up Lithops Cloud Run runtime if deployed
         try:
-            client = run_v2.ServicesClient()
-            parent = f"projects/{state['project_id']}/locations/{state['region']}"
+            from lithops import FunctionExecutor
+            from lithops.version import __version__
 
-            services = client.list_services(parent=parent)
-
-            for service in services:
-                container_image = service.template.containers[0].image
-                if IMAGE_NAME in container_image:
-                    try:
-                        client.delete_service(name=service.name)
-                        logger.info(f"Deleted Cloud Run service: {service.name}")
-                    except exceptions.NotFound:
-                        logger.warning(f"Service already gone: {service.name}")
-                    except Exception as e:
-                        logger.error(f"Failed to delete service {service.name}: {e}")
+            lithops_cfg = self.lithops_config(state)
+            fexec = FunctionExecutor(config=lithops_cfg)
+            runtime_name = lithops_cfg.get("gcp_cloudrun", {}).get("runtime")
+            memory = lithops_cfg.get("gcp_cloudrun", {}).get("runtime_memory", 256)
+            if runtime_name:
+                try:
+                    fexec.compute_handler.delete_runtime(
+                        runtime_name, memory, __version__
+                    )
+                    logger.info(f"Deleted Cloud Run runtime: {runtime_name}")
+                except Exception as e:
+                    logger.warning(f"Failed to delete runtime {runtime_name}: {e}")
         except Exception as e:
-            logger.warning(f"Failed to list Cloud Run services: {e}")
+            logger.warning(f"Failed to initialize Lithops for cleanup: {e}")
 
         self._clean_bucket_data(state)
 
         # Clean up container images
         if "runtime_image" in state:
-            _run(
-                [
-                    "gcloud",
-                    "artifacts",
-                    "docker",
-                    "images",
-                    "delete",
-                    state["runtime_image"],
-                    "--quiet",
-                    "--project",
-                    state["project_id"],
-                ]
-            )
+            try:
+                _run(
+                    [
+                        "gcloud",
+                        "artifacts",
+                        "docker",
+                        "images",
+                        "delete",
+                        state["runtime_image"],
+                        "--quiet",
+                        "--project",
+                        state["project_id"],
+                    ]
+                )
+            except Exception as e:
+                logger.warning(f"Failed to delete container image: {e}")
 
         # Clean up Terraform resources
         var_args = [
@@ -254,62 +260,68 @@ class GCPProvider(Provider):
             else:
                 base[key] = value
 
-    def apply_patches(self) -> None:
-        from wable.core.patches import patch_image_name_format
-
-        patch_image_name_format()
-
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
-        from python_on_whales import docker
+        from lithops import FunctionExecutor
+
+        console = Console()
+        lithops_cfg = self.lithops_config(state)
 
         if docker_dir is None:
             docker_dir = get_package_dir("docker")
-        image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
+
         dockerfile = docker_dir / (
             "Dockerfile.gcp"
             if docker_dir == get_package_dir("docker")
             else "Dockerfile"
         )
-        docker.build(
-            str(docker_dir),
-            file=str(dockerfile),
-            tags=[image_url],
-            platforms=["linux/amd64"],
-            load=True,
-        )
-        return image_url
 
-    def push_image(self, state: dict) -> None:
-        from python_on_whales import docker
-        from google.auth.transport.requests import Request
-        from google.oauth2 import service_account
+        build_dir = tempfile.mkdtemp(prefix="wable-build-")
+        original_cwd = os.getcwd()
+        try:
+            shutil.copy2(dockerfile, os.path.join(build_dir, dockerfile.name))
+            shutil.copy2(
+                docker_dir / "lithops_cloudrun.zip",
+                os.path.join(build_dir, "lithops_cloudrun.zip"),
+            )
+            shutil.copy2(docker_dir / "tools.sh", os.path.join(build_dir, "tools.sh"))
+            os.chdir(build_dir)
 
-        credentials = service_account.Credentials.from_service_account_file(
-            state["credentials_path"], scopes=[OAUTH_SCOPE]
-        )
-        auth_req = Request()
-        credentials.refresh(auth_req)
-        access_token = credentials.token
+            fexec = FunctionExecutor(config=lithops_cfg)
 
-        registry = state["repository_url"].split("/")[0]
+            console.print(
+                "[bold]Building runtime image...[/bold] This may take several minutes."
+            )
+            fexec.compute_handler.build_runtime(
+                runtime_name=RUNTIME_NAME,
+                file=str(os.path.join(build_dir, dockerfile.name)),
+                extra_args=["--provenance=false"],
+            )
+        finally:
+            os.chdir(original_cwd)
+            shutil.rmtree(build_dir, ignore_errors=True)
 
-        docker.login(
-            server=registry, username="oauth2accesstoken", password=access_token
-        )
-
-        # Push image
-        image_url = f"{state['repository_url']}/{IMAGE_NAME}:{IMAGE_TAG}"
-        docker.push(image_url)
+        return RUNTIME_NAME
 
     def check_runtime_exists(self, state: dict, config: dict) -> bool:
-        """Check if Cloud Run service exists using our runtime image."""
-        from wable.core.cloudrun_utils import check_service_exists_by_image
+        """Check if Lithops runtime metadata exists for the configured image."""
+        try:
+            from lithops import FunctionExecutor
+            from lithops.version import __version__
 
-        return check_service_exists_by_image(
-            state["project_id"],
-            state["region"],
-            IMAGE_NAME
-        )
+            fexec = FunctionExecutor(config=config)
+            backend_config = config.get("gcp_cloudrun", {})
+            runtime_name = backend_config.get("runtime")
+            memory = backend_config.get("runtime_memory", 256)
+            if not runtime_name:
+                return False
+
+            runtime_key = fexec.compute_handler.get_runtime_key(
+                runtime_name, memory, __version__
+            )
+            runtime_meta = fexec.internal_storage.get_runtime_meta(runtime_key)
+            return runtime_meta is not None
+        except Exception:
+            return False
 
 
 def _tf(args: list, cwd: Path) -> subprocess.CompletedProcess:

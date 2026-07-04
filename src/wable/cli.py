@@ -96,13 +96,9 @@ def _load_state_required(provider_name: str) -> dict:
         )
 
 
-def _get_provider_config(
-    state: dict, provider_name: str = "gcp", apply_patches: bool = False
-) -> tuple:
+def _get_provider_config(state: dict, provider_name: str = "gcp") -> tuple:
     """Load provider and Lithops config, returning both."""
     provider = _load_provider(provider_name)
-    if apply_patches:
-        provider.apply_patches()
     cfg = provider.lithops_config(state)
     if VERBOSE:
         cfg.setdefault("lithops", {})["log_level"] = "DEBUG"
@@ -395,26 +391,20 @@ def build(
     """Build and push the container runtime image to the registry."""
     provider = _resolve_provider(provider, gcp, aws, ctx)
 
-    from python_on_whales import docker as docker_client
     import subprocess
 
     docker_running = False
     try:
-        docker_client.ping()
+        subprocess.run(
+            ["docker", "info"], check=True, capture_output=True, timeout=5
+        )
         docker_running = True
-    except Exception:
-        # Fallback: try docker CLI directly
-        try:
-            subprocess.run(
-                ["docker", "info"], check=True, capture_output=True, timeout=5
-            )
-            docker_running = True
-        except (
-            subprocess.CalledProcessError,
-            FileNotFoundError,
-            subprocess.TimeoutExpired,
-        ):
-            pass
+    except (
+        subprocess.CalledProcessError,
+        FileNotFoundError,
+        subprocess.TimeoutExpired,
+    ):
+        pass
 
     if not docker_running:
         console.print(
@@ -460,13 +450,6 @@ def build(
 
     console.print(f"  image   : [cyan]{image_url}[/cyan]")
 
-    try:
-        with console.status(f"[bold cyan]Pushing image to registry..."):
-            provider.push_image(state)
-    except Exception:
-        console.print_exception()
-        raise typer.Exit(1)
-
     state["runtime_image"] = image_url
     save_state(state, provider_name)
     write_lithops_config(provider.lithops_config(state))
@@ -503,9 +486,7 @@ def deploy(
         f"[bold]Deploying runtime[/bold] (provider=[cyan]{provider_name}[/cyan])"
     )
 
-    provider, lithops_cfg = _get_provider_config(
-        state, provider_name, apply_patches=True
-    )
+    provider, lithops_cfg = _get_provider_config(state, provider_name)
 
     _deploy_runtime(lithops_cfg, state, provider_name, force=force)
 
@@ -564,9 +545,7 @@ def run(
         raise typer.Exit(1)
 
     state = _load_state_required(provider_name)
-    provider, lithops_cfg = _get_provider_config(
-        state, provider_name, apply_patches=True
-    )
+    provider, lithops_cfg = _get_provider_config(state, provider_name)
 
     from wable.core.runtime import ensure_runtime_deployed
 
@@ -670,7 +649,6 @@ def clean(
         console.print(
             f"[bold]Cleaning worker jobs[/bold] (provider=[cyan]{provider_name}[/cyan])"
         )
-        provider.apply_patches()
         lithops_cfg = provider.lithops_config(state)
 
         try:

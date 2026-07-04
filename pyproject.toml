@@ -4,27 +4,24 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wable"
-version = "0.1.0"
+version = "1.0.0"
 description = "Serverless downpour for pentesting at scale"
 requires-python = ">=3.10,<3.14"
 dependencies = [
     "typer>=0.9",
-    "lithops==3.6.4",  # Pinned for patch compatibility
+    "lithops==3.7.0",  # Pinned for patch compatibility
     "pyyaml>=6.0",
     "rich>=13.0",
-    "python-on-whales>=0.70.0",
 ]
 
 [project.optional-dependencies]
 gcp = [
-    "lithops[gcp]==3.6.4",  # Pinned for patch compatibility
+    "lithops[gcp]==3.7.0",  # Pinned for patch compatibility
     "google-cloud-storage>=2.10",
-    "google-cloud-run>=0.10",
     "google-cloud-iam>=2.12",
-    "google-cloud-artifact-registry>=0.10",
 ]
 aws = [
-    "lithops[aws]==3.6.4",  # Pinned for patch compatibility
+    "lithops[aws]==3.7.0",  # Pinned for patch compatibility
     "boto3>=1.28",
 ]
 
