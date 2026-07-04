@@ -258,7 +258,6 @@ class GCPProvider(Provider):
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from lithops import FunctionExecutor
 
-        console = Console()
         lithops_cfg = self.lithops_config(state)
 
         if docker_dir is None:
@@ -283,9 +282,6 @@ class GCPProvider(Provider):
 
             fexec = FunctionExecutor(config=lithops_cfg)
 
-            console.print(
-                "[bold]Building runtime image...[/bold] This may take several minutes."
-            )
             fexec.compute_handler.build_runtime(
                 runtime_name=RUNTIME_NAME,
                 file=str(os.path.join(build_dir, dockerfile.name)),

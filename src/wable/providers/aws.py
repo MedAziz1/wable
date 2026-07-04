@@ -7,8 +7,6 @@ from pathlib import Path
 from string import Template
 from wable.config import read_lithops_config
 
-from rich.console import Console
-
 from wable.core.utils import get_package_dir
 from wable.providers.base import Provider
 
@@ -256,7 +254,6 @@ class AWSProvider(Provider):
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from lithops import FunctionExecutor
 
-        console = Console()
         lithops_cfg = self.lithops_config(state)
 
         if docker_dir is None:
@@ -290,9 +287,6 @@ class AWSProvider(Provider):
                 if backend is None:
                     backend = getattr(fexec.compute_handler, "compute_backend", None)
 
-            console.print(
-                "[bold]Building runtime image...[/bold] This may take several minutes."
-            )
             fexec.compute_handler.build_runtime(
                 runtime_name=RUNTIME_NAME,
                 file=str(os.path.join(build_dir, dockerfile.name)),
