@@ -18,11 +18,14 @@ OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
 class GCPProvider(Provider):
     def init(self, project_id: str, region: str, bucket_name: str) -> dict:
+        # Default region if not provided
+        if not region:
+            region = "us-central1"
+
         tf_vars = {
             "project_id": project_id,
         }
-        if region:
-            tf_vars["region"] = region
+        tf_vars["region"] = region
         if bucket_name:
             tf_vars["bucket_name"] = bucket_name
 
