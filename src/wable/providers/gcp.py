@@ -246,7 +246,7 @@ class GCPProvider(Provider):
 
         base_config = yaml.safe_load(rendered)
 
-        user_config = read_lithops_config()
+        user_config = read_lithops_config("gcp")
         if user_config:
             self._deep_update(base_config, user_config)
 

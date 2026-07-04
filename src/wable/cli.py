@@ -11,8 +11,8 @@ from rich.console import Console
 
 from wable import __version__
 from wable.config import (
-    LITHOPS_CONFIG_FILE,
     delete_state,
+    lithops_config_file,
     load_state,
     save_state,
     write_lithops_config,
@@ -224,7 +224,7 @@ def config(
     provider_name = provider.value
     backend_key = _BACKEND_CONFIG_KEYS[provider_name]
 
-    cfg = read_lithops_config()
+    cfg = read_lithops_config(provider_name)
 
     if not cfg:
         console.print("[red]No Lithops config found.[/red] Run 'wable init' first.")
@@ -309,14 +309,13 @@ def config(
         return
 
     # Save updated config
-    LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    LITHOPS_CONFIG_FILE.write_text(yaml.dump(cfg, default_flow_style=False))
+    write_lithops_config(cfg, provider_name)
 
     console.print("[green]Configuration updated:[/green]")
     for change in changes:
         console.print(f"  • {change}")
 
-    console.print(f"\n[cyan]Config saved to:[/cyan] {LITHOPS_CONFIG_FILE}")
+    console.print(f"\n[cyan]Config saved to:[/cyan] {lithops_config_file(provider_name)}")
     console.print(
         "[dim]Note: Changes will apply to new deployments. Redeploy runtime if needed.[/dim]"
     )
@@ -366,13 +365,13 @@ def init(
 
     save_state(state, provider_name)
     lithops_cfg = provider.lithops_config(state)
-    write_lithops_config(lithops_cfg)
+    write_lithops_config(lithops_cfg, provider_name)
 
     console.print("\n[green]Done.[/green] Resources provisioned.")
     console.print(f"  bucket  : [cyan]{state['bucket_name']}[/cyan]")
     if state.get("repository_url"):
         console.print(f"  registry: [cyan]{state['repository_url']}[/cyan]")
-    console.print(f"  lithops : [cyan]{Path.home() / '.lithops' / 'config'}[/cyan]")
+    console.print(f"  lithops : [cyan]{lithops_config_file(provider_name)}[/cyan]")
     console.print(
         "\nNext: run [bold]wable build[/bold] to build and push the container runtime."
     )
@@ -452,7 +451,7 @@ def build(
 
     state["runtime_image"] = image_url
     save_state(state, provider_name)
-    write_lithops_config(provider.lithops_config(state))
+    write_lithops_config(provider.lithops_config(state), provider_name)
 
     console.print(
         "[green]Done.[/green] Runtime image pushed and Lithops config updated."

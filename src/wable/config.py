@@ -9,7 +9,11 @@ from .core.utils import get_package_dir
 
 WABLE_DIR = Path.home() / ".wable"
 STATE_FILE = WABLE_DIR / "state.json"
-LITHOPS_CONFIG_FILE = Path.home() / ".lithops" / "config"
+
+def lithops_config_file(provider: str) -> Path:
+    """Return the provider-specific Lithops config path under ~/.wable/."""
+    return WABLE_DIR / f"lithops-{provider}.yaml"
+
 def custom_dockerfile_path(provider: str) -> Path:
     return WABLE_DIR / f"Dockerfile.{provider}"
 
@@ -62,27 +66,28 @@ def delete_state(provider: str) -> None:
         _save_all_state(all_state)
 
 
-def write_lithops_config(config: dict) -> None:
-    LITHOPS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    existing: dict = {}
-    if LITHOPS_CONFIG_FILE.exists():
-        existing = yaml.safe_load(LITHOPS_CONFIG_FILE.read_text()) or {}
-    existing.update(config)
-    LITHOPS_CONFIG_FILE.write_text(yaml.dump(existing, default_flow_style=False))
+def write_lithops_config(config: dict, provider: str) -> None:
+    """Write a provider-specific Lithops config under ~/.wable/."""
+    path = lithops_config_file(provider)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.dump(config, default_flow_style=False))
 
 
-def read_lithops_config() -> dict:
-    if not LITHOPS_CONFIG_FILE.exists():
+def read_lithops_config(provider: str) -> dict:
+    """Read the provider-specific Lithops config from ~/.wable/."""
+    path = lithops_config_file(provider)
+    if not path.exists():
         return {}
-    return yaml.safe_load(LITHOPS_CONFIG_FILE.read_text()) or {}
+    return yaml.safe_load(path.read_text()) or {}
 
 
-def load_lithops_config() -> dict:
-    """Load Lithops configuration from the standard location."""
-    config = read_lithops_config()
+def load_lithops_config(provider: str) -> dict:
+    """Load Lithops configuration for the given provider."""
+    config = read_lithops_config(provider)
     if not config:
         raise FileNotFoundError(
-            "No Lithops config found. Run `wable init` and `wable build` first."
+            f"No Lithops config found for provider '{provider}'. "
+            "Run `wable init --provider {provider}` and `wable build --provider {provider}` first."
         )
     return config
 
