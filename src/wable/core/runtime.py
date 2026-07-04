@@ -2,7 +2,7 @@
 
 import logging
 
-from .utils import DeployStatus
+from wable.core.utils import DeployStatus
 
 logger = logging.getLogger(__name__)
 

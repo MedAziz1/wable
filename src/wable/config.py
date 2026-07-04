@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from .core.utils import get_package_dir
+from wable.core.utils import get_package_dir
 
 WABLE_DIR = Path.home() / ".wable"
 STATE_FILE = WABLE_DIR / "state.json"

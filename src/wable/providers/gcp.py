@@ -9,8 +9,9 @@ from google.cloud import iam_admin_v1
 
 from rich.console import Console
 
-from .base import Provider
-from ..core.utils import get_package_dir
+from wable.config import read_lithops_config
+from wable.core.utils import get_package_dir
+from wable.providers.base import Provider
 
 RUNTIME_NAME = "wable-runtime:latest"
 OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform"

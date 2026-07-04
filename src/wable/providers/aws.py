@@ -9,8 +9,8 @@ from wable.config import read_lithops_config
 
 from rich.console import Console
 
-from .base import Provider
-from ..core.utils import get_package_dir
+from wable.core.utils import get_package_dir
+from wable.providers.base import Provider
 
 RUNTIME_NAME = "wable:latest"
 
