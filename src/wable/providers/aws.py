@@ -21,13 +21,13 @@ class AWSProvider(Provider):
         if bucket_name:
             tf_vars["bucket_name"] = bucket_name
 
-        var_args = []
-        for k, v in tf_vars.items():
-            var_args += ["-var", f"{k}={v}"]
+        terraform_var_flags = []
+        for var_name, var_value in tf_vars.items():
+            terraform_var_flags += ["-var", f"{var_name}={var_value}"]
 
         terraform_dir = get_package_dir("terraform/aws")
         _tf(["init", "-input=false"], cwd=terraform_dir)
-        _tf(["apply", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
+        _tf(["apply", "-auto-approve", "-input=false"] + terraform_var_flags, cwd=terraform_dir)
 
         outputs = _tf_outputs(terraform_dir)
 
@@ -77,14 +77,14 @@ class AWSProvider(Provider):
             except Exception:
                 pass
 
-        var_args = [
+        terraform_var_flags = [
             "-var",
             f"region={state['region']}",
             "-var",
             f"bucket_name={state['bucket_name']}",
         ]
         terraform_dir = get_package_dir("terraform/aws")
-        _tf(["destroy", "-auto-approve", "-input=false"] + var_args, cwd=terraform_dir)
+        _tf(["destroy", "-auto-approve", "-input=false"] + terraform_var_flags, cwd=terraform_dir)
 
     def clean_data(self, state: dict) -> None:
         """Clean all data from S3 bucket."""
