@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from string import Template
+
+import yaml
 from google.cloud import iam_admin_v1
 
 from wable.config import WABLE_DIR, read_lithops_config

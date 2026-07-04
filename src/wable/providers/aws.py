@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from string import Template
+
+import yaml
 from wable.config import WABLE_DIR, read_lithops_config
 from wable.core.utils import get_package_dir
 from wable.providers.base import Provider
