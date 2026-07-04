@@ -7,7 +7,7 @@ gcp_cloudrun:
   runtime_memory: 512
   runtime_cpu: 0.5
   runtime_timeout: 900
-  runtime: ${RUNTIME_IMAGE}
+  runtime: wable-runtime:latest
 gcp_storage:
   storage_bucket: ${BUCKET_NAME}
 lithops:

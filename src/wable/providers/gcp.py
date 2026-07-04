@@ -242,7 +242,6 @@ class GCPProvider(Provider):
                 "REGION": state["region"],
                 "BUCKET_NAME": state["bucket_name"],
                 "CREDENTIALS_PATH": state.get("credentials_path", ""),
-                "RUNTIME_IMAGE": state.get("runtime_image", ""),
                 "DOCKER_SERVER": f"{state['region']}-docker.pkg.dev",
             }
         )
