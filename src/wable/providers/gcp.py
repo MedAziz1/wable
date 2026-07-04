@@ -7,14 +7,11 @@ from pathlib import Path
 from string import Template
 from google.cloud import iam_admin_v1
 
-from rich.console import Console
-
-from wable.config import read_lithops_config
+from wable.config import WABLE_DIR, read_lithops_config
 from wable.core.utils import get_package_dir
 from wable.providers.base import Provider
 
 RUNTIME_NAME = "wable-runtime:latest"
-OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
 
 class GCPProvider(Provider):
@@ -42,8 +39,6 @@ class GCPProvider(Provider):
         sa_email = outputs.get("service_account_email", "")
 
         # Generate JSON key for the service account using SDK
-        from ..config import WABLE_DIR
-
         key_path = WABLE_DIR / "gcp_credentials.json"
 
         try:
@@ -220,9 +215,6 @@ class GCPProvider(Provider):
 
     def lithops_config(self, state: dict) -> dict:
         """Generate Lithops configuration from template."""
-        import yaml
-        from wable.config import read_lithops_config
-
         config_dir = get_package_dir("config")
         config_file = config_dir / "lithops-gcp.yaml"
 

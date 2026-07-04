@@ -33,8 +33,6 @@ class AWSProvider(Provider):
 
         outputs = _tf_outputs(terraform_dir)
 
-        from ..config import WABLE_DIR
-
         creds_path = WABLE_DIR / "aws_credentials.json"
         WABLE_DIR.mkdir(parents=True, exist_ok=True)
         creds_path.write_text(
@@ -212,9 +210,6 @@ class AWSProvider(Provider):
             pass
 
     def lithops_config(self, state: dict) -> dict:
-        import yaml
-        from ..config import WABLE_DIR
-
         config_dir = get_package_dir("config")
         config_file = config_dir / "lithops-aws.yaml"
 
