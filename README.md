@@ -49,10 +49,12 @@ uv pip install -e ".[gcp,aws]"  # For both
 
 **GCP-specific:**
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install) + `gcloud auth application-default login`
+- **Required roles:** Editor + IAM Security Admin + Organization Administrator (wable creates service accounts and assigns IAM roles via Terraform)
 - Enable required APIs: `gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com`
 
 **AWS-specific:**
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) + `aws configure`
+- **Required permissions:** IAMFullAccess + PowerUserAccess (wable creates IAM users, roles, policies, S3 buckets, ECR repositories, and Lambda functions via Terraform). Avoid using root account.
 
 ---
 
