@@ -279,6 +279,12 @@ def config(
         )
         return
 
+    # Validate GCP-only options
+    if cpu is not None and provider_name == "aws":
+        raise typer.BadParameter(
+            "--cpu is only supported for GCP Cloud Run. AWS Lambda CPU is tied to memory allocation."
+        )
+
     changes = []
 
     if memory is not None:

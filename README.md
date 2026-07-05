@@ -35,43 +35,6 @@ All orchestration is handled by [Lithops](https://github.com/lithops-cloud/litho
 
 ---
 
-## Free Tiers
-
-Wable attempts to leverage the free tiers of the supported providers whenever possible. However, this does not guarantee you won't incur any charges. In fact, heavy workloads will definetly incur charges over time. Running cloud functions involves additional resources beyond the free tier allowances, such as:
-
-- **GCP**: Artifact Registry storage for Docker images and Cloud Storage
-- **AWS**: ECR (Elastic Container Registry) storage for Docker images and S3 
-
-Always monitor your usage and check the up-to-date free tier details for each cloud provider before running workloads.
-
-### GCP Cloud Run
-
-GCP Cloud Run offers a [free tier](https://cloud.google.com/run/pricing) that includes:
-
-- **2 million requests/month**
-- **360,000 GB-seconds of memory**
-- **180,000 vCPU-seconds of compute**
-
-GCP Cloud Storage offers a [free tier](https://cloud.google.com/storage/pricing#cloud-storage-always-free) that includes:
-
-- **5 GB-months of Standard storage**
-- **5,000 Class A operations/month** (write operations like PUT, COPY, LIST)
-- **50,000 Class B operations/month** (read operations like GET, SELECT)
-- **100 GB data transfer out/month** to GCP destinations
-
-Monitor usage in the [GCP Console](https://console.cloud.google.com/billing).
-
-### AWS Lambda
-
-AWS Lambda offers a [free tier](https://aws.amazon.com/lambda/pricing/) that includes:
-
-- **1 million requests/month**
-- **400,000 GB-seconds of compute**
-
-Monitor usage in the [AWS Console](https://console.aws.amazon.com/billing).
-
----
-
 ## Install
 
 ```bash
@@ -87,108 +50,10 @@ uv pip install -e ".[gcp,aws]"  # For both GCP and AWS
 
 **GCP-specific:**
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install) + `gcloud auth application-default login`
-
-Before running wable with GCP, ensure the following APIs are enabled in your project:
-
-- **Cloud Run API** (`run.googleapis.com`) -- Serverless compute
-- **Artifact Registry API** (`artifactregistry.googleapis.com`) -- Container registry
-- **Cloud Build API** (`cloudbuild.googleapis.com`) -- Docker image builds
-
-You can enable these via the GCP Console or using gcloud:
-
-```bash
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
-```
-
+- Enable required APIs: `gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com`
 
 **AWS-specific:**
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) + `aws configure`
-
----
-
-## Configuration
-
-### Performance Tuning
-
-**Default settings:**
-- GCP Cloud Run: 0.5 CPU, 512 MB memory, 400 workers, 900s timeout
-- AWS Lambda: 512 MB memory, 1000 workers, 900s timeout
-
-**Note:** GCP Cloud Run has concurrent request limits that vary by CPU allocation:
-- 0.25 CPU: max 80 concurrent requests per instance, ~400 max workers recommended
-- 0.5 CPU: max 80 concurrent requests per instance, ~400 max workers recommended
-- 1+ CPU: higher limits possible
-
-AWS Lambda has a maximum timeout of 15 minutes (900s). GCP Cloud Run supports timeouts up to 1 hour.
-
-**Note:** `max_workers` limits the number of concurrent workers, not the total workers created. For large workloads, Lithops may create more instances over time, but never more than this limit simultaneously.
-
-```bash
-wable config --gcp --memory 1024 --workers 100 --timeout 1800  # Adjust settings
-wable config --gcp --reset                                     # Restore defaults
-```
-
-**Note:** When config is changed (memory, workers, timeout), you only need to redeploy:
-```bash
-wable clean --gcp --deployments
-wable deploy --gcp
-```
-
-For changes to the Dockerfile or tools script, rebuild the image first:
-```bash
-wable build --gcp
-wable clean --gcp --deployments
-wable deploy --gcp
-```
-
-### GCP Cloud Run CPU and Memory
-
-GCP Cloud Run enforces strict CPU/memory combinations. You must match the memory to the CPU allocation:
-
-| CPU | Minimum Memory | Maximum Memory | Free Tier Impact |
-|-----|---------------|---------------|-----------------|
-| 0.25 | 128 MiB | 512 MiB | 2x compute time |
-| 0.5 | 256 MiB | 1 GiB | 1x compute time |
-| 1 | 512 MiB | 2 GiB | 2x compute time |
-| 2 | 1 GiB | 4 GiB | 4x compute time |
-
-**Examples:**
-```bash
-# Light workload (default: 0.5 CPU, 512 MB)
-wable config --gcp --memory 512
-
-# Medium workload requiring more memory (e.g., dirb, zaproxy)
-wable config --gcp --cpu 0.5 --memory 1024
-
-# Heavy workload requiring even more memory
-wable config --gcp --cpu 1 --memory 2048
-```
-
-After changing CPU, you must rebuild and redeploy:
-```bash
-wable build --gcp
-wable clean --gcp --deployments
-wable deploy --gcp
-```
-
-### Custom Dockerfile
-
-You can provide your own Dockerfile or just customize the tools script:
-
-```bash
-wable config --gcp --dockerfile ./MyDockerfile
-wable config --gcp --reset-dockerfile  # Revert to default
-wable config --gcp --tools-script ./my-tools.sh
-wable config --gcp --reset-tools-script  # Revert to default
-wable config --gcp --show              # See which Dockerfile is active
-```
-
-**Dockerfile priority:**
-1. Custom Dockerfile — uses your Dockerfile as-is
-2. Custom tools script — bundled Dockerfile + your tools.sh
-3. Default — bundled docker/ directory with default tools.sh
-
-Custom Dockerfiles are validated for required Lithops components (lithops, gunicorn, lithops_cloudrun.zip for GCP; lithops, awslambdaric, lithops_lambda.zip for AWS).
 
 ---
 
@@ -224,46 +89,8 @@ Options:
 
 - `wable init` creates a storage bucket, IAM roles, and container registry via Terraform
 - `wable build` builds the runtime container containing the required tools and pushes it to the registry
-- `wable deploy` deploys the runtime to the cloud (optional -- see note below)
+- `wable deploy` deploys the runtime to the cloud
 - `wable status` checks if the runtime is deployed and active
-
-**Note on auto-deployment:** The `wable run` command automatically deploys the runtime if one doesn't exist. This means you can skip `wable deploy` and go directly from `wable build` to `wable run`. 
-
----
-
-## Cloud Services Used
-
-### AWS
-- **S3** - Storage for input chunks and scan results
-- **ECR** - Container registry for runtime images
-- **Lambda** - Serverless compute workers
-- **IAM** - Access control and execution roles
-
-### GCP
-- **Cloud Storage** - Storage for input chunks and scan results
-- **Artifact Registry** - Container registry for runtime images
-- **Cloud Run** - Serverless compute workers
-- **IAM** - Access control and service accounts
-
----
-
-### 2. Ongoing workflow
-
-**After changing the Dockerfile:**
-```bash
-wable build --gcp
-wable clean --gcp --deployments
-wable deploy --gcp
-```
-
-**Tune performance:**
-```bash
-wable config --gcp --memory 512 --workers 200 --timeout 1800
-wable clean --gcp --deployments
-wable deploy --gcp
-```
-
----
 
 ## Running Commands
 
@@ -284,16 +111,6 @@ wable run --gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
 
 `{INPUT}` is replaced with the path to a temp file containing that worker's chunk. Use `-s` to control how many lines each worker gets (default: 100).
 
-**Splitting:**
-- `-s 1` means 1 line per chunk (e.g., 54 URLs with `-s 1` creates 54 chunks, one per worker)
-- `-s 200` means 200 lines per chunk
-- Default is 100 lines per chunk
-
-**Example with 1 URL per worker:**
-```bash
-wable run --gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 1 -o alive.txt
-```
-
 **Broadcast mode (no splitting):**
 ```bash
 wable run --gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com -resp -silent" --no-split resolvers.txt -w 50
@@ -303,6 +120,44 @@ wable run --gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com 
 
 ---
 
+## Configuration
+
+### Performance Tuning
+
+**Default settings:**
+- GCP Cloud Run: 0.5 CPU, 512 MB memory, 400 workers, 900s timeout
+- AWS Lambda: 512 MB memory, 1000 workers, 900s timeout
+
+```bash
+wable config --gcp --memory 1024 --workers 100 --timeout 1800  # Adjust settings
+wable config --gcp --cpu 0.5 --memory 1024                     # Set CPU (GCP only)
+wable config --gcp --show                                      # View current config
+```
+
+After changing config, redeploy the runtime:
+```bash
+wable clean --gcp --deployments
+wable deploy --gcp
+```
+
+### Custom Dockerfile
+
+You can provide your own Dockerfile or just customize the tools script:
+
+```bash
+wable config --gcp --dockerfile ./MyDockerfile
+wable config --gcp --reset-dockerfile  # Revert to default
+wable config --gcp --tools-script ./my-tools.sh
+wable config --gcp --reset-tools-script  # Revert to default
+```
+
+**Dockerfile priority:**
+1. Custom Dockerfile — uses your Dockerfile as-is
+2. Custom tools script — bundled Dockerfile + your tools.sh
+3. Default — bundled docker/ directory with default tools.sh
+
+
+
 ## Cleanup
 
 ```bash
@@ -310,6 +165,31 @@ wable clean --gcp --deployments  # Remove Lithops deployments only
 wable clean --aws --data          # Clean ALL data from storage (chunks, metadata, results)
 wable clean --aws                 # Destroy all cloud resources
 ```
+
+---
+
+## Cloud Services Used
+
+### AWS
+- **S3** - Storage for input chunks and scan results
+- **ECR** - Container registry for runtime images
+- **Lambda** - Serverless compute workers
+- **IAM** - Access control and execution roles
+
+### GCP
+- **Cloud Storage** - Storage for input chunks and scan results
+- **Artifact Registry** - Container registry for runtime images
+- **Cloud Run** - Serverless compute workers
+- **IAM** - Access control and service accounts
+
+---
+
+## Free Tiers
+
+Wable attempts to leverage the free tiers of the supported providers whenever possible. However, heavy workloads will incur charges. Always monitor your usage:
+
+- **GCP**: [Cloud Run pricing](https://cloud.google.com/run/pricing) | [Cloud Storage pricing](https://cloud.google.com/storage/pricing#cloud-storage-always-free)
+- **AWS**: [Lambda pricing](https://aws.amazon.com/lambda/pricing/)
 
 ---
 
