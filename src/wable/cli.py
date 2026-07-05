@@ -321,7 +321,9 @@ def config(
     for change in changes:
         console.print(f"  • {change}")
 
-    console.print(f"\n[cyan]Config saved to:[/cyan] {lithops_config_file(provider_name)}")
+    console.print(
+        f"\n[cyan]Config saved to:[/cyan] {lithops_config_file(provider_name)}"
+    )
     console.print(
         "[dim]Note: Changes will apply to new deployments. Redeploy runtime if needed.[/dim]"
     )
@@ -400,9 +402,7 @@ def build(
 
     docker_running = False
     try:
-        subprocess.run(
-            ["docker", "info"], check=True, capture_output=True, timeout=5
-        )
+        subprocess.run(["docker", "info"], check=True, capture_output=True, timeout=5)
         docker_running = True
     except (
         subprocess.CalledProcessError,
@@ -677,7 +677,7 @@ def clean(
             f"[bold]Cleaning storage bucket data[/bold] (provider=[cyan]{provider_name}[/cyan])"
         )
         try:
-            with console.status(f"[bold cyan]Cleaning storage bucket data..."):
+            with console.status("[bold cyan]Cleaning storage bucket data..."):
                 provider.clean_data(state)
             console.print(
                 "[green]Done.[/green] All bucket data cleaned (chunks, metadata, results)."

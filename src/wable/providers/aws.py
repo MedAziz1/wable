@@ -7,7 +7,7 @@ from pathlib import Path
 from string import Template
 
 import yaml
-from wable.config import WABLE_DIR, read_lithops_config
+from wable.config import WABLE_DIR
 from wable.core.utils import get_package_dir
 from wable.providers.base import Provider
 
@@ -28,7 +28,10 @@ class AWSProvider(Provider):
 
         terraform_dir = get_package_dir("terraform/aws")
         _tf(["init", "-input=false"], cwd=terraform_dir)
-        _tf(["apply", "-auto-approve", "-input=false"] + terraform_var_flags, cwd=terraform_dir)
+        _tf(
+            ["apply", "-auto-approve", "-input=false"] + terraform_var_flags,
+            cwd=terraform_dir,
+        )
 
         outputs = _tf_outputs(terraform_dir)
 
@@ -85,7 +88,10 @@ class AWSProvider(Provider):
             f"bucket_name={state['bucket_name']}",
         ]
         terraform_dir = get_package_dir("terraform/aws")
-        _tf(["destroy", "-auto-approve", "-input=false"] + terraform_var_flags, cwd=terraform_dir)
+        _tf(
+            ["destroy", "-auto-approve", "-input=false"] + terraform_var_flags,
+            cwd=terraform_dir,
+        )
 
     def clean_data(self, state: dict) -> None:
         """Clean all data from S3 bucket."""

@@ -21,7 +21,9 @@ class Provider(ABC):
         """Build the container runtime image. Returns the image URL.
         Override in providers that support container runtimes.
         """
-        raise NotImplementedError(f"{type(self).__name__} does not support container runtimes.")
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support container runtimes."
+        )
 
     def clean_data(self, state: dict) -> None:
         """Clean all data from storage bucket. Called automatically after scans.
@@ -38,4 +40,5 @@ class Provider(ABC):
     def check_runtime_exists(self, state: dict, config: dict) -> bool:
         """Check if runtime is deployed. Override for providers with custom deployment."""
         from wable.core.runtime import check_runtime_exists
+
         return check_runtime_exists(config)

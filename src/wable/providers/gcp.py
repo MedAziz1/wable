@@ -9,7 +9,7 @@ from string import Template
 import yaml
 from google.cloud import iam_admin_v1
 
-from wable.config import WABLE_DIR, read_lithops_config
+from wable.config import WABLE_DIR
 from wable.core.utils import get_package_dir
 from wable.providers.base import Provider
 
@@ -35,7 +35,10 @@ class GCPProvider(Provider):
 
         terraform_dir = get_package_dir("terraform/gcp")
         _tf(["init", "-input=false"], cwd=terraform_dir)
-        _tf(["apply", "-auto-approve", "-input=false"] + terraform_var_flags, cwd=terraform_dir)
+        _tf(
+            ["apply", "-auto-approve", "-input=false"] + terraform_var_flags,
+            cwd=terraform_dir,
+        )
 
         outputs = _tf_outputs(terraform_dir)
         sa_email = outputs.get("service_account_email", "")
@@ -139,7 +142,10 @@ class GCPProvider(Provider):
             f"bucket_name={state['bucket_name']}",
         ]
         terraform_dir = get_package_dir("terraform/gcp")
-        _tf(["destroy", "-auto-approve", "-input=false"] + terraform_var_flags, cwd=terraform_dir)
+        _tf(
+            ["destroy", "-auto-approve", "-input=false"] + terraform_var_flags,
+            cwd=terraform_dir,
+        )
 
     def clean_data(self, state: dict) -> None:
         """Clean all data from GCS bucket."""

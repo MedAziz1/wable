@@ -10,9 +10,11 @@ from wable.core.utils import get_package_dir
 WABLE_DIR = Path.home() / ".wable"
 STATE_FILE = WABLE_DIR / "state.json"
 
+
 def lithops_config_file(provider: str) -> Path:
     """Return the provider-specific Lithops config path under ~/.wable/."""
     return WABLE_DIR / f"lithops-{provider}.yaml"
+
 
 def custom_dockerfile_path(provider: str) -> Path:
     return WABLE_DIR / f"Dockerfile.{provider}"
@@ -20,6 +22,8 @@ def custom_dockerfile_path(provider: str) -> Path:
 
 def custom_tools_script_path(provider: str) -> Path:
     return WABLE_DIR / f"tools-{provider}.sh"
+
+
 _BUNDLED_DOCKER_DIR = get_package_dir("docker")
 
 _ZIP_NAMES = {
@@ -114,7 +118,9 @@ def set_custom_dockerfile(src: Path, provider: str = "gcp") -> list[str]:
     content = src.read_text()
     for keyword, context in _REQUIRED_MARKERS[provider]:
         if keyword not in content:
-            warnings.append(f"Missing '{keyword}' ({context}) — the Lithops runtime may not work correctly")
+            warnings.append(
+                f"Missing '{keyword}' ({context}) — the Lithops runtime may not work correctly"
+            )
     WABLE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, custom_dockerfile_path(provider))
     return warnings
@@ -157,7 +163,9 @@ def get_dockerfile_dir(provider: str = "gcp") -> Path:
     if tools_script.exists():
         build_dir = Path(tempfile.mkdtemp(prefix="wable-build-"))
         provider_dockerfile = f"Dockerfile.{provider}"
-        shutil.copy2(_BUNDLED_DOCKER_DIR / provider_dockerfile, build_dir / "Dockerfile")
+        shutil.copy2(
+            _BUNDLED_DOCKER_DIR / provider_dockerfile, build_dir / "Dockerfile"
+        )
         zip_name = _ZIP_NAMES.get(provider, "lithops_cloudrun.zip")
         shutil.copy2(_BUNDLED_DOCKER_DIR / zip_name, build_dir / zip_name)
         shutil.copy2(tools_script, build_dir / "tools.sh")
