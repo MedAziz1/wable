@@ -2,19 +2,10 @@
 
 > Serverless downpour for pentesting at scale
 
-Wable distributes workloads across hundreds of ephemeral cloud functions in parallel. Feed it any command and an input file -- wable splits it into chunks, fans them out across cloud workers, and aggregates the results. It can also broadcast a file to all workers without splitting for tools that need the full input.
+Wable distributes workloads across hundreds of cloud functions in parallel. Feed it any command and an input file -- it will be split into chunks, fanned out across cloud workers, and aggregats the results will be aggregated. It can also broadcast a file to all workers without splitting for tools that need the full input.
 
 Heavily inspired by [ShadowClone](https://github.com/fyoorer/ShadowClone) by [@fyoorer](https://github.com/fyoorer) -- I basically took that project and built upon it using the same core idea with a user-friendly CLI, Terraform-managed infrastructure, and a provider abstraction layer for multi-cloud support.
 
----
-
-## Features
-
-- **Massively parallel execution** -- split any input file and run commands across hundreds of cloud workers simultaneously via AWS Lambda or GCP Cloud Run
-- **Docker-based runtime** -- deploy the tools you need using Docker
-- **Chunk-based splitting** -- control granularity with `--split` (lines per chunk); Lithops handles concurrency
-- **Broadcast mode** -- send the same file to all workers without splitting via `--no-split`
-- **Extensible** -- add new cloud providers by implementing the `Provider` interface; Azure and others may be added in the future
 
 ---
 
@@ -38,13 +29,21 @@ All orchestration is handled by [Lithops](https://github.com/lithops-cloud/litho
 ## Install
 
 ```bash
+uv tool install "wable[gcp]" --from git+https://github.com/MedAziz1/wable.git      # For GCP Cloud Run
+uv tool install "wable[aws]" --from git+https://github.com/MedAziz1/wable.git      # For AWS Lambda
+uv tool install "wable[gcp,aws]" --from git+https://github.com/MedAziz1/wable.git  # For both
+```
+
+**Development install:**
+```bash
+git clone https://github.com/MedAziz1/wable.git && cd wable
 uv pip install -e ".[gcp]"      # For GCP Cloud Run
 uv pip install -e ".[aws]"      # For AWS Lambda
-uv pip install -e ".[gcp,aws]"  # For both GCP and AWS
+uv pip install -e ".[gcp,aws]"  # For both
 ```
 
 **Requirements:**
-- Python 3.13
+- Python 3.10–3.14
 - [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.3
 - [Docker](https://docs.docker.com/get-docker/) (for `wable build`)
 
@@ -101,19 +100,19 @@ wable run --gcp -c "ffuf -u https://example.com/FUZZ -w {INPUT}" -i wordlist.txt
 
 **Vulnerability scanning:**
 ```bash
-wable run --gcp -c "nuclei -u {INPUT} -silent" -i urls.txt -o findings.txt
+wable run --gcp -c "nuclei -u {INPUT}" -i urls.txt -o findings.txt
 ```
 
 **HTTP probing:**
 ```bash
-wable run --gcp -c "httpx -l {INPUT} -silent" -i urls.txt -s 200 -o alive.txt
+wable run --gcp -c "httpx -l {INPUT}" -i urls.txt -s 200 -o alive.txt
 ```
 
 `{INPUT}` is replaced with the path to a temp file containing that worker's chunk. Use `-s` to control how many lines each worker gets (default: 100).
 
 **Broadcast mode (no splitting):**
 ```bash
-wable run --gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com -resp -silent" --no-split resolvers.txt -w 50
+wable run --gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com -resp" --no-split resolvers.txt -w 50
 ```
 
 `--no-split` broadcasts a file to all workers without splitting (e.g., resolvers). Use `{NOSPLIT}` in the command to reference the full file. Requires `-w` to set the number of workers.
@@ -151,11 +150,6 @@ wable config --gcp --tools-script ./my-tools.sh
 wable config --gcp --reset-tools-script  # Revert to default
 ```
 
-**Dockerfile priority:**
-1. Custom Dockerfile — uses your Dockerfile as-is
-2. Custom tools script — bundled Dockerfile + your tools.sh
-3. Default — bundled docker/ directory with default tools.sh
-
 
 
 ## Cleanup
@@ -191,25 +185,6 @@ Wable attempts to leverage the free tiers of the supported providers whenever po
 - **GCP**: [Cloud Run pricing](https://cloud.google.com/run/pricing) | [Cloud Storage pricing](https://cloud.google.com/storage/pricing#cloud-storage-always-free)
 - **AWS**: [Lambda pricing](https://aws.amazon.com/lambda/pricing/)
 
----
-
-## Adding a Provider
-
-Implement the `Provider` interface in `src/wable/providers/base.py`:
-
-```python
-class MyProvider(Provider):
-    def init(self, project_id, region, bucket_name) -> dict: ...
-    def clean(self, state) -> None: ...
-    def lithops_config(self, state) -> dict: ...
-    def apply_patches(self) -> None: ...
-    def build_image(self, state) -> str: ...
-    def push_image(self, state) -> None: ...
-```
-
-Register it in `cli.py`'s `PROVIDERS` dict.
-
----
 
 ## Credits
 
