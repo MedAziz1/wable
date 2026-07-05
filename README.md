@@ -29,9 +29,9 @@ All orchestration is handled by [Lithops](https://github.com/lithops-cloud/litho
 ## Install
 
 ```bash
-uv tool install "wable[gcp]" --from git+https://github.com/MedAziz1/wable.git      # For GCP Cloud Run
-uv tool install "wable[aws]" --from git+https://github.com/MedAziz1/wable.git      # For AWS Lambda
-uv tool install "wable[gcp,aws]" --from git+https://github.com/MedAziz1/wable.git  # For both
+uv tool install "wable[gcp] @ git+https://github.com/MedAziz1/wable.git"      # For GCP Cloud Run
+uv tool install "wable[aws] @ git+https://github.com/MedAziz1/wable.git"      # For AWS Lambda
+uv tool install "wable[gcp,aws] @ git+https://github.com/MedAziz1/wable.git"  # For both
 ```
 
 **Development install:**
