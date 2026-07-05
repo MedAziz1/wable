@@ -1,4 +1,4 @@
-# wable (وابل)
+# wable
 
 > Serverless downpour for pentesting at scale
 
