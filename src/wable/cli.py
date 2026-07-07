@@ -523,7 +523,9 @@ def run(
         None, "--output", "-o", help="Write aggregated output to file"
     ),
     no_cleanup: bool = typer.Option(
-        False, "--no-cleanup", help="Do NOT clean bucket data after scan completes"
+        False,
+        "--no-cleanup",
+        help="Skip cleanup of wable chunk files and Lithops cloudobjects after the run",
     ),
     gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
     aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
