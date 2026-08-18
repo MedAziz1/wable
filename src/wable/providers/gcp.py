@@ -10,10 +10,10 @@ import yaml
 from google.cloud import iam_admin_v1
 
 from wable.config import WABLE_DIR
-from wable.core.utils import get_package_dir
+from wable.core.utils import get_package_dir, image_tag
 from wable.providers.base import Provider
 
-RUNTIME_NAME = "wable-runtime:latest"
+RUNTIME_BASE_NAME = "wable-runtime"
 
 
 class GCPProvider(Provider):
@@ -248,6 +248,11 @@ class GCPProvider(Provider):
         )
 
         base_config = yaml.safe_load(rendered)
+
+        # Point Lithops at the built (content-tagged) image once it exists
+        if state.get("runtime_image"):
+            base_config["gcp_cloudrun"]["runtime"] = state["runtime_image"]
+
         return base_config
 
     @staticmethod
@@ -281,12 +286,20 @@ class GCPProvider(Provider):
                 os.path.join(build_dir, "lithops_cloudrun.zip"),
             )
             shutil.copy2(docker_dir / "tools.sh", os.path.join(build_dir, "tools.sh"))
+
+            tag = image_tag(
+                os.path.join(build_dir, dockerfile.name),
+                os.path.join(build_dir, "lithops_cloudrun.zip"),
+                os.path.join(build_dir, "tools.sh"),
+            )
+            runtime_name = f"{RUNTIME_BASE_NAME}:{tag}"
+
             os.chdir(build_dir)
 
             fexec = FunctionExecutor(config=lithops_cfg)
 
             fexec.compute_handler.build_runtime(
-                runtime_name=RUNTIME_NAME,
+                runtime_name=runtime_name,
                 file=str(os.path.join(build_dir, dockerfile.name)),
                 extra_args=["--provenance=false"],
             )
@@ -294,7 +307,7 @@ class GCPProvider(Provider):
             os.chdir(original_cwd)
             shutil.rmtree(build_dir, ignore_errors=True)
 
-        return RUNTIME_NAME
+        return runtime_name
 
     def check_runtime_exists(self, state: dict, config: dict) -> bool:
         """Check if Lithops runtime metadata exists for the configured image."""

@@ -8,10 +8,10 @@ from string import Template
 
 import yaml
 from wable.config import WABLE_DIR
-from wable.core.utils import get_package_dir
+from wable.core.utils import get_package_dir, image_tag
 from wable.providers.base import Provider
 
-RUNTIME_NAME = "wable:latest"
+RUNTIME_BASE_NAME = "wable"
 
 
 class AWSProvider(Provider):
@@ -243,6 +243,11 @@ class AWSProvider(Provider):
         )
 
         base_config = yaml.safe_load(rendered)
+
+        # Point Lithops at the built (content-tagged) image once it exists
+        if state.get("runtime_image"):
+            base_config["aws_lambda"]["runtime"] = state["runtime_image"]
+
         return base_config
 
     @staticmethod
@@ -276,6 +281,14 @@ class AWSProvider(Provider):
                 os.path.join(build_dir, "lithops_lambda.zip"),
             )
             shutil.copy2(docker_dir / "tools.sh", os.path.join(build_dir, "tools.sh"))
+
+            tag = image_tag(
+                os.path.join(build_dir, dockerfile.name),
+                os.path.join(build_dir, "lithops_lambda.zip"),
+                os.path.join(build_dir, "tools.sh"),
+            )
+            runtime_name = f"{RUNTIME_BASE_NAME}:{tag}"
+
             os.chdir(build_dir)
 
             fexec = FunctionExecutor(config=lithops_cfg)
@@ -290,7 +303,7 @@ class AWSProvider(Provider):
                     backend = getattr(fexec.compute_handler, "compute_backend", None)
 
             fexec.compute_handler.build_runtime(
-                runtime_name=RUNTIME_NAME,
+                runtime_name=runtime_name,
                 file=str(os.path.join(build_dir, dockerfile.name)),
                 extra_args=["--provenance=false"],
             )
@@ -300,7 +313,7 @@ class AWSProvider(Provider):
                 state["ecr_repository_name"] = backend.package + "/wable"
             else:
                 # Fallback: use runtime name directly
-                state["ecr_repository_name"] = RUNTIME_NAME
+                state["ecr_repository_name"] = RUNTIME_BASE_NAME
 
             # Apply lifecycle policy to ECR repository if not present
             self._apply_ecr_lifecycle_policy(state)
@@ -308,7 +321,7 @@ class AWSProvider(Provider):
             os.chdir(original_cwd)
             shutil.rmtree(build_dir, ignore_errors=True)
 
-        return RUNTIME_NAME
+        return runtime_name
 
 
 def _tf(args: list, cwd: Path) -> subprocess.CompletedProcess:

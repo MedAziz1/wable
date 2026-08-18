@@ -1,3 +1,4 @@
+import hashlib
 from enum import Enum
 from pathlib import Path
 from importlib import resources
@@ -17,3 +18,17 @@ def get_package_dir(subdir: str) -> Path:
     Works both during development and when installed as a package.
     """
     return Path(resources.files("wable")) / subdir
+
+
+def image_tag(*paths) -> str:
+    """Short content hash of the runtime build inputs, used as the image tag.
+
+    Same build inputs produce the same tag, so Lithops' name-based runtime
+    check can tell an unchanged image apart from a rebuilt one.
+    """
+    h = hashlib.sha256()
+    for path in paths:
+        path = Path(path)
+        h.update(path.name.encode())
+        h.update(path.read_bytes())
+    return h.hexdigest()[:12]
