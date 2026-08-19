@@ -30,3 +30,10 @@ wable = "wable.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wable"]
+
+[tool.ruff.lint]
+ignore = [
+    "B008",   # typer.Option(...) in argument defaults is the intended typer idiom
+    "BLE001", # broad `except Exception` is deliberate in CLI/cleanup paths
+    "S110",   # silent try/except fallbacks are intentional
+]

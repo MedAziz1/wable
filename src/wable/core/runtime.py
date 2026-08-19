@@ -18,7 +18,7 @@ def _get_runtime_config(config: dict) -> tuple[str, str, dict]:
 def check_runtime_exists(config: dict) -> bool:
     """Check if the Lithops runtime is deployed."""
     try:
-        backend_name, runtime_name, backend_config = _get_runtime_config(config)
+        _, runtime_name, backend_config = _get_runtime_config(config)
         if not runtime_name:
             return False
 

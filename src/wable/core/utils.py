@@ -1,7 +1,7 @@
 import hashlib
 from enum import Enum
-from pathlib import Path
 from importlib import resources
+from pathlib import Path
 
 
 class DeployStatus(Enum):

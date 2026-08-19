@@ -29,7 +29,6 @@ class Provider(ABC):
         """Clean all data from storage bucket. Called automatically after scans.
         Override in providers that support data cleanup.
         """
-        pass
 
     def cleanup_jobs(self, lithops_config: dict) -> int:
         """Clean up Lithops worker jobs/deployments. Returns number of jobs cleaned.

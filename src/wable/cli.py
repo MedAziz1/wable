@@ -20,9 +20,9 @@ from wable.config import (
 from wable.core.runner import run_command
 from wable.core.splitter import (
     delete_chunks,
+    read_file_bytes,
     split_and_upload,
     split_file,
-    read_file_bytes,
 )
 from wable.core.utils import DeployStatus
 
@@ -422,9 +422,9 @@ def build(
     provider, _ = _get_provider_config(state, provider_name)
 
     from wable.config import (
-        get_dockerfile_dir,
         custom_dockerfile_path,
         custom_tools_script_path,
+        get_dockerfile_dir,
     )
 
     docker_dir = get_dockerfile_dir(provider_name)
@@ -590,7 +590,7 @@ def run(
                 f"  chunks  : [cyan]{len(local_chunks)}[/cyan] (bucket fallback, {total_size // 1024}KB)"
             )
             try:
-                run_id, chunk_keys = split_and_upload(
+                _, chunk_keys = split_and_upload(
                     input_file=input_file,
                     lines_per_chunk=lines_per_chunk,
                     bucket_name=state["bucket_name"],

@@ -42,6 +42,7 @@ def _worker(args: WorkerArgs, storage) -> str:
         shell=True,
         capture_output=True,
         text=True,
+        check=False,
     )
     output = result.stdout
     if result.stderr:
