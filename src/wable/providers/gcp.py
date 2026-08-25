@@ -10,7 +10,7 @@ import yaml
 from google.cloud import iam_admin_v1
 
 from wable.config import WABLE_DIR
-from wable.core.utils import get_package_dir, image_tag
+from wable.core.utils import get_package_dir, image_tag, terraform_workdir
 from wable.providers.base import Provider
 
 RUNTIME_BASE_NAME = "wable-runtime"
@@ -33,7 +33,7 @@ class GCPProvider(Provider):
         for var_name, var_value in tf_vars.items():
             terraform_var_flags += ["-var", f"{var_name}={var_value}"]
 
-        terraform_dir = get_package_dir("terraform/gcp")
+        terraform_dir = terraform_workdir("gcp")
         _tf(["init", "-input=false"], cwd=terraform_dir)
         _tf(
             ["apply", "-auto-approve", "-input=false"] + terraform_var_flags,
@@ -141,7 +141,8 @@ class GCPProvider(Provider):
             "-var",
             f"bucket_name={state['bucket_name']}",
         ]
-        terraform_dir = get_package_dir("terraform/gcp")
+        terraform_dir = terraform_workdir("gcp")
+        _tf(["init", "-input=false"], cwd=terraform_dir)
         _tf(
             ["destroy", "-auto-approve", "-input=false"] + terraform_var_flags,
             cwd=terraform_dir,

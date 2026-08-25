@@ -519,6 +519,11 @@ def run(
     workers: int = typer.Option(
         None, "--workers", "-w", help="Number of workers (required with --no-split)"
     ),
+    max_workers: int = typer.Option(
+        None,
+        "--max-workers",
+        help="Cap concurrent invocations (lithops max_workers; the client invoke pool equals it). Lower on thin uplinks.",
+    ),
     output_file: Path = typer.Option(
         None, "--output", "-o", help="Write aggregated output to file"
     ),
@@ -553,6 +558,9 @@ def run(
 
     state = _load_state_required(provider_name)
     provider, lithops_cfg = _get_provider_config(state, provider_name)
+    if max_workers:
+        backend_key = "gcp_cloudrun" if provider_name == "gcp" else "aws_lambda"
+        lithops_cfg.setdefault(backend_key, {})["max_workers"] = max_workers
 
     from wable.core.runtime import ensure_runtime_deployed
 
@@ -605,6 +613,8 @@ def run(
     console.print(f"  cmd     : [dim]{cmd}[/dim]\n")
 
     try:
+        # _worker is pickled by value (see core/runner.py) — no module bundle is
+        # uploaded; job payloads are a few KB of code + data, not ~12MB of deps.
         run_command(
             cmd=cmd,
             output_file=output_file,
