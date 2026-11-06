@@ -539,7 +539,10 @@ def run(
         help="File to broadcast to all workers without splitting",
     ),
     workers: int = typer.Option(
-        None, "--workers", "-w", help="Number of workers (required with --no-split)"
+        None,
+        "--workers",
+        "-w",
+        help="Concurrent workers for this run (alias of --max-workers)",
     ),
     max_workers: int = typer.Option(
         None,
@@ -580,9 +583,10 @@ def run(
 
     state = _load_state_required(provider_name)
     provider, lithops_cfg = _get_provider_config(state, provider_name)
-    if max_workers:
+    worker_cap = max_workers or workers
+    if worker_cap:
         backend_key = "gcp_cloudrun" if provider_name == "gcp" else "aws_lambda"
-        lithops_cfg.setdefault(backend_key, {})["max_workers"] = max_workers
+        lithops_cfg.setdefault(backend_key, {})["max_workers"] = worker_cap
 
     from wable.core.runtime import ensure_runtime_deployed
 

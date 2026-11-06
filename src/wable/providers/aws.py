@@ -54,6 +54,7 @@ class AWSProvider(Provider):
                 }
             )
         )
+        os.chmod(creds_path, 0o600)  # runner keys: never world-readable
 
         state = {
             "provider": "aws",
@@ -287,14 +288,6 @@ class AWSProvider(Provider):
 
         return base_config
 
-    @staticmethod
-    def _deep_update(base: dict, overrides: dict) -> None:
-        for key, value in overrides.items():
-            if key in base and isinstance(base[key], dict) and isinstance(value, dict):
-                base[key].update(value)
-            else:
-                base[key] = value
-
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from lithops import FunctionExecutor
 
@@ -367,10 +360,6 @@ def _tf(args: list, cwd: Path) -> subprocess.CompletedProcess:
         cwd=cwd,
         check=True,
     )
-
-
-def _run(args: list, capture_output: bool = False) -> subprocess.CompletedProcess:
-    return subprocess.run(args, check=True, capture_output=capture_output, text=True)
 
 
 def _tf_outputs(cwd: Path) -> dict:

@@ -65,6 +65,8 @@ def test_init_passes_profile_to_terraform_and_state(monkeypatch, tmp_path):
     apply_call = next(c for c in calls if c[0] == "apply")
     assert _var_pairs(apply_call)["aws_profile"] == "work"
     assert state["aws_profile"] == "work"
+    # Runner keys must not be world-readable.
+    assert (tmp_path / "aws_credentials.json").stat().st_mode & 0o777 == 0o600
 
 
 def test_init_without_profile_omits_var_and_state_key(monkeypatch, tmp_path):

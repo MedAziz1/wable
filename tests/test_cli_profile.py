@@ -74,6 +74,8 @@ def test_init_profile_persists_to_state(monkeypatch, tmp_path):
 
     saved = json.loads((tmp_path / "state.json").read_text())
     assert saved["aws"]["aws_profile"] == "work"
+    # Lithops config embeds runner credentials: must be owner-only.
+    assert (tmp_path / "lithops-aws.yaml").stat().st_mode & 0o777 == 0o600
 
 
 def test_init_without_profile_leaves_state_unset(monkeypatch, tmp_path):

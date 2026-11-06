@@ -57,6 +57,7 @@ class GCPProvider(Provider):
             # Save key to file
             with open(key_path, "w") as f:
                 f.write(response.key_data)
+            os.chmod(key_path, 0o600)  # SA key: never world-readable
 
         except Exception:
             # Fallback to gcloud CLI if SDK fails
@@ -255,14 +256,6 @@ class GCPProvider(Provider):
             base_config["gcp_cloudrun"]["runtime"] = state["runtime_image"]
 
         return base_config
-
-    @staticmethod
-    def _deep_update(base: dict, overrides: dict) -> None:
-        for key, value in overrides.items():
-            if key in base and isinstance(base[key], dict) and isinstance(value, dict):
-                base[key].update(value)
-            else:
-                base[key] = value
 
     def build_image(self, state: dict, docker_dir: Path | None = None) -> str:
         from lithops import FunctionExecutor

@@ -24,7 +24,6 @@ def get_package_dir(subdir: str) -> Path:
 def terraform_workdir(provider: str) -> Path:
     """Stable per-provider Terraform working directory under WABLE_DIR.
 
-    Terraform state lives here rather than inside the installed package, so
     `wable clean` can find the state from `wable init` even after the package
     is reinstalled or upgraded. Module files are copied from the package on
     each call; an existing terraform.tfstate in the workdir is never

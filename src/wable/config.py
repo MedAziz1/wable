@@ -75,6 +75,7 @@ def write_lithops_config(config: dict, provider: str) -> None:
     path = lithops_config_file(provider)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.dump(config, default_flow_style=False))
+    path.chmod(0o600)  # configs embed runner credentials
 
 
 def read_lithops_config(provider: str) -> dict:

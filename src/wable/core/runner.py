@@ -11,6 +11,10 @@ from lithops import FunctionExecutor
 cloudpickle.register_pickle_by_value(sys.modules[__name__])
 
 
+class CloudRunInvokeError(RuntimeError):
+    """Non-2xx response from the Cloud Run job proxy."""
+
+
 @dataclass(slots=True)
 class WorkerArgs:
     cmd_template: str
@@ -24,33 +28,44 @@ def _worker(args: WorkerArgs, storage) -> str:
     import subprocess
     import tempfile
 
-    if args.chunk_data is not None:
-        with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tmp:
-            tmp.write(args.chunk_data)
-            tmp_path = tmp.name
-        cmd = args.cmd_template.replace("{INPUT}", tmp_path)
-    elif args.chunk_key is not None:
-        data = storage.get_object(args.bucket_name, args.chunk_key)
+    tmp_paths: list[str] = []
+
+    def _materialize(data: bytes) -> str:
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tmp:
             tmp.write(data)
-            tmp_path = tmp.name
-        cmd = args.cmd_template.replace("{INPUT}", tmp_path)
+        tmp_paths.append(tmp.name)
+        return tmp.name
+
+    if args.chunk_data is not None:
+        cmd = args.cmd_template.replace("{INPUT}", _materialize(args.chunk_data))
+    elif args.chunk_key is not None:
+        data = storage.get_object(args.bucket_name, args.chunk_key)
+        cmd = args.cmd_template.replace("{INPUT}", _materialize(data))
     else:
         cmd = args.cmd_template
 
     if args.nosplit_data is not None:
-        with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tmp:
-            tmp.write(args.nosplit_data)
-            nosplit_path = tmp.name
-        cmd = cmd.replace("{NOSPLIT}", nosplit_path)
+        cmd = cmd.replace("{NOSPLIT}", _materialize(args.nosplit_data))
 
-    result = subprocess.run(
-        cmd,
-        shell=True,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    # Warm Lambda containers are reused across invocations; leftover chunk
+    # files would grow /tmp until the ephemeral cap.
+    try:
+        result = subprocess.run(
+            cmd,
+            shell=True,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    finally:
+        import os
+
+        for path in tmp_paths:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
     output = result.stdout
     if result.stderr:
         output += result.stderr
@@ -96,7 +111,7 @@ def _patch_invoke_timeout(config: dict | None) -> None:
         if response.status_code in (200, 202):
             data = response.json()
             return data if return_result else data["activationId"]
-        raise Exception(response.text)
+        raise CloudRunInvokeError(response.text)
 
     invoke._wable_patched = True
     cloudrun.GCPCloudRunBackend.invoke = invoke

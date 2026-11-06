@@ -440,3 +440,9 @@ build/
 # Kilocode
 .kilocode/
 .kilo/
+
+# Local session artifacts
+.uv-cache/
+tasks/
+tokscale-export-*.json
+*.textClipping

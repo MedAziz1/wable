@@ -6,7 +6,7 @@ installed package, so that `wable clean` can find the state created by
 """
 
 import wable.config
-import wable.core.utils as utils
+from wable.core import utils
 
 
 def _use_tmp_wable_dir(monkeypatch, tmp_path):
@@ -60,7 +60,7 @@ def test_clean_initializes_terraform_before_destroy(monkeypatch, tmp_path):
     import sys
     import types
 
-    import wable.providers.aws as aws
+    from wable.providers import aws
 
     _use_tmp_wable_dir(monkeypatch, tmp_path)
 

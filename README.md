@@ -125,7 +125,7 @@ wable run --gcp -c "httpx -l {INPUT}" -i urls.txt -s 200 -o alive.txt
 wable run --gcp -i wordlist.txt -c "dnsx -w {INPUT} -r {NOSPLIT} -d example.com -resp" --no-split resolvers.txt -w 50
 ```
 
-`--no-split` broadcasts a file to all workers without splitting (e.g., resolvers). Use `{NOSPLIT}` in the command to reference the full file. Requires `-w` to set the number of workers.
+`--no-split` broadcasts a file to all workers without splitting (e.g., resolvers). Use `{NOSPLIT}` in the command to reference the full file. Use `-w` to cap the number of concurrent workers.
 
 ---
 
