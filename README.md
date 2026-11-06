@@ -54,7 +54,7 @@ uv pip install -e ".[gcp,aws]"  # For both
 
 **AWS-specific:**
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) + `aws configure`
-- A user with sufficient permissions to create IAM users/roles/policies, S3 buckets, ECR repositories, and Lambda functions. Avoid using the root account.
+- A user with sufficient permissions to create IAM users/roles with **inline** policies (no `iam:CreatePolicy` needed), S3 buckets, ECR repositories, and Lambda functions. Avoid using the root account.
 
 ## Quickstart
 
@@ -74,7 +74,7 @@ Options:
 ### AWS
 
 ```bash
-wable init --aws --id my-aws-account-id
+wable init --aws
 wable build --aws
 wable deploy --aws
 wable status --aws
@@ -83,6 +83,16 @@ wable status --aws
 Options:
 - `--region` -- AWS region (default: `us-east-1`)
 - `--bucket` -- S3 bucket name (default: auto-generated `wable-<random>`)
+- `--profile` -- AWS shared credentials profile to provision with (AWS only)
+- `--id` -- optional, informational only; wable operates in whatever account your credentials resolve to
+
+**AWS profiles:** by default wable uses your machine's default credential chain. To target a specific named profile, pass it at init:
+
+```bash
+wable init --aws --profile my-profile
+```
+
+The profile is saved in `~/.wable/state.json` and reused automatically by `wable clean` (terraform destroy + boto3 cleanup), so later commands don't need it. Precedence: saved profile > `AWS_PROFILE` env var > default chain. Note this only affects *provisioning* — worker execution always runs as the dedicated `wable-runner` IAM user that `wable init` creates, regardless of profile.
 
 ### What each command does
 

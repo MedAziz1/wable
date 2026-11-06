@@ -8,7 +8,7 @@ from string import Template
 
 import yaml
 
-from wable.config import WABLE_DIR
+from wable.config import WABLE_DIR, load_state
 from wable.core.utils import get_package_dir, image_tag, terraform_workdir
 from wable.providers.base import Provider
 
@@ -16,12 +16,20 @@ RUNTIME_BASE_NAME = "wable"
 
 
 class AWSProvider(Provider):
-    def init(self, project_id: str, region: str, bucket_name: str) -> dict:
+    def init(
+        self,
+        project_id: str,
+        region: str,
+        bucket_name: str,
+        profile: str | None = None,
+    ) -> dict:
         tf_vars = {}
         if region:
             tf_vars["region"] = region
         if bucket_name:
             tf_vars["bucket_name"] = bucket_name
+        if profile:
+            tf_vars["aws_profile"] = profile
 
         terraform_var_flags = []
         for var_name, var_value in tf_vars.items():
@@ -47,24 +55,36 @@ class AWSProvider(Provider):
             )
         )
 
-        return {
+        state = {
             "provider": "aws",
             "region": outputs["region"],
             "bucket_name": outputs["bucket_name"],
             "execution_role_arn": outputs["execution_role_arn"],
             "credentials_path": str(creds_path),
         }
+        if profile:
+            state["aws_profile"] = profile
+
+        # A re-init (e.g. to change profile or region) must not orphan
+        # artifacts from a previous init -> build cycle.
+        try:
+            previous = load_state("aws")
+        except FileNotFoundError:
+            previous = {}
+        for key in ("runtime_image", "ecr_repository_name"):
+            if key in previous:
+                state[key] = previous[key]
+
+        return state
 
     def clean(self, state: dict) -> None:
         """Clean up AWS resources."""
-        import boto3
-
         # Clean up S3 bucket data
         self._clean_bucket_data(state)
 
         # Clean up ECR repository
         if "ecr_repository_name" in state:
-            ecr = boto3.client("ecr", region_name=state["region"])
+            ecr = self._boto3_client("ecr", state)
             try:
                 # Delete all images in repository
                 images = ecr.list_images(repositoryName=state["ecr_repository_name"])
@@ -88,6 +108,8 @@ class AWSProvider(Provider):
             "-var",
             f"bucket_name={state['bucket_name']}",
         ]
+        if state.get("aws_profile"):
+            terraform_var_flags += ["-var", f"aws_profile={state['aws_profile']}"]
         terraform_dir = terraform_workdir("aws")
         _tf(["init", "-input=false"], cwd=terraform_dir)
         _tf(
@@ -149,14 +171,29 @@ class AWSProvider(Provider):
 
         return deleted_count
 
+    def _boto3_client(self, service: str, state: dict):
+        """Return a boto3 client for `service`, honoring the AWS profile
+        recorded at `wable init --profile` (if any).
+
+        Without a profile this stays on the default credential chain
+        (including the AWS_PROFILE env var), exactly like before.
+        """
+        import boto3
+
+        profile = state.get("aws_profile")
+        if profile:
+            return boto3.Session(profile_name=profile).client(
+                service, region_name=state["region"]
+            )
+        return boto3.client(service, region_name=state["region"])
+
     def _clean_bucket_data(self, state: dict) -> None:
         """Clean all data from S3 bucket."""
         import logging
 
         logger = logging.getLogger(__name__)
-        import boto3
 
-        s3 = boto3.client("s3", region_name=state["region"])
+        s3 = self._boto3_client("s3", state)
         try:
             objects = s3.list_objects_v2(Bucket=state["bucket_name"])
             if "Contents" in objects:
@@ -172,9 +209,7 @@ class AWSProvider(Provider):
 
     def _apply_ecr_lifecycle_policy(self, state: dict) -> None:
         """Apply lifecycle policy to ECR repository if not already present."""
-        import boto3
-
-        ecr = boto3.client("ecr", region_name=state["region"])
+        ecr = self._boto3_client("ecr", state)
         repo_name = state.get("ecr_repository_name", "wable")
 
         try:

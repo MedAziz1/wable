@@ -331,7 +331,12 @@ def config(
 
 @app.command()
 def init(
-    id: str = typer.Option(..., "--id", "-i", help="GCP project ID or AWS account ID"),
+    id: str = typer.Option(
+        None,
+        "--id",
+        "-i",
+        help="GCP project ID (required for GCP) or AWS account ID (optional, informational)",
+    ),
     region: str = typer.Option(
         None,
         "--region",
@@ -340,6 +345,11 @@ def init(
     ),
     bucket: str = typer.Option(
         "", "--bucket", "-b", help="Bucket name (auto-generated if not specified)"
+    ),
+    profile: str = typer.Option(
+        None,
+        "--profile",
+        help="AWS shared credentials profile (AWS only; saved in state and reused by build/clean)",
     ),
     gcp: bool = typer.Option(False, "--gcp", help="Use GCP provider"),
     aws: bool = typer.Option(False, "--aws", help="Use AWS provider"),
@@ -351,23 +361,35 @@ def init(
 ) -> dict:
     """Provision cloud resources and configure Lithops."""
     provider = _resolve_provider(provider, gcp, aws, ctx)
+    provider_name = provider.value
+
+    if profile and provider_name != "aws":
+        raise typer.BadParameter("--profile is AWS-only; use it with --aws")
+
+    if provider_name == "gcp" and not id:
+        raise typer.BadParameter("--id (GCP project ID) is required for --gcp")
 
     if not bucket:
         bucket = f"wable-{uuid.uuid4().hex[:8]}"
 
-    provider_name = provider.value
     console.print(
         f"[bold]Initializing wable[/bold] (provider=[cyan]{provider_name}[/cyan])"
     )
-    console.print(f"  id     : [cyan]{id}[/cyan]")
+    if id:
+        console.print(f"  id     : [cyan]{id}[/cyan]")
     console.print(f"  region : [cyan]{region}[/cyan]")
     console.print(f"  bucket : [cyan]{bucket}[/cyan]")
+    if profile:
+        console.print(f"  profile: [cyan]{profile}[/cyan]")
 
     provider = _load_provider(provider_name)
 
     try:
         with console.status(f"[bold cyan]Provisioning {provider_name} resources..."):
-            state = provider.init(project_id=id, region=region, bucket_name=bucket)
+            init_kwargs = {"profile": profile} if provider_name == "aws" else {}
+            state = provider.init(
+                project_id=id, region=region, bucket_name=bucket, **init_kwargs
+            )
     except Exception as exc:
         raise typer.Exit(f"Terraform provisioning failed: {exc}")
 

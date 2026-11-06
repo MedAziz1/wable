@@ -10,4 +10,10 @@ variable "bucket_name" {
   default     = ""
 }
 
+variable "aws_profile" {
+  description = "AWS shared credentials profile to use (empty = default credential chain)"
+  type        = string
+  default     = ""
+}
+
 

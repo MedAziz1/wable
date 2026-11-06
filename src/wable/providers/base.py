@@ -4,9 +4,14 @@ from pathlib import Path
 
 class Provider(ABC):
     @abstractmethod
-    def init(self, project_id: str, region: str, bucket_name: str) -> dict:
+    def init(
+        self, project_id: str, region: str, bucket_name: str, profile: str | None = None
+    ) -> dict:
         """Provision cloud resources. Returns state dict with at minimum:
         {'bucket_name': str, 'project_id': str, 'region': str}
+
+        `profile` is an optional AWS shared-credentials profile; providers
+        that don't use profiles (GCP) ignore it.
         """
 
     @abstractmethod
